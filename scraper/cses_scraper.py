@@ -73,23 +73,26 @@ def main():
 
     for q in problems:
         try:
-            response = requests.post(f"{api_base}/api/ingest", json={
+            from feeder_client import submit_payload
+            response = submit_payload(api_base, {
                 "raw_text": f"Problem Title: {q['title']}\nDifficulty: {q['difficulty']}\n\n{q['markdown_content']}",
                 "source": "CSES_Scraper",
                 "tags": q['tags'],
                 "hints": [],
                 "source_url": q['source_url'],
                 "source_metadata": {"provider": "cses", "category": q['category']},
-            }, timeout=15)
-            if response.status_code in (200, 201):
+            })
+            if response.status_code in (200, 201, 202):
                 accepted += 1
                 print(f"Queued {q['title']}: {response.json().get('questionId')}")
             else:
-                print(f"Failed {q['title']}: HTTP {response.status_code} {response.text}")
+                print(f"Failed {q['title']}: HTTP {response.status_code}")
         except requests.RequestException as error:
             print(f"Failed {q['title']}: {error}")
 
     print(f"Done! Accepted {accepted}/{len(problems)} into the staged AI pipeline.")
+    if accepted != len(problems) or not problems:
+        raise RuntimeError('CSES batch failed or produced no questions.')
 
 if __name__ == "__main__":
     main()

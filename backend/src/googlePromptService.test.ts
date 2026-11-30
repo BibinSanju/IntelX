@@ -73,13 +73,17 @@ const autoFetch: typeof fetch = async (_input, init) => {
   }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 };
 const autoResult = await createGeminiProblemBrief(
-  { rawText: 'A Reddit interview recollection', contentType: 'auto' },
+  { rawText: 'A student interview recollection', contentType: 'auto' },
   { apiKey: 'test-key', model: 'gemini-test', fetchImpl: autoFetch },
 );
 assert.equal(autoResult.brief.contentType, 'theory');
 assert.match(autoRequestBody, /First classify the underlying interview question/);
 
 const previousPoolKeys = process.env.GOOGLE_API_KEYS;
+const previousStateStore = process.env.PROVIDER_STATE_STORE;
+const previousNodeEnv = process.env.NODE_ENV;
+process.env.PROVIDER_STATE_STORE = 'memory';
+process.env.NODE_ENV = 'test';
 const previousRpm = process.env.GOOGLE_RPM;
 const previousBaseCooldown = process.env.PROVIDER_BASE_COOLDOWN_MS;
 process.env.GOOGLE_API_KEYS = '["pool-key-a","pool-key-b"]';
@@ -106,6 +110,10 @@ try {
 } finally {
   if (previousPoolKeys === undefined) delete process.env.GOOGLE_API_KEYS;
   else process.env.GOOGLE_API_KEYS = previousPoolKeys;
+  if (previousStateStore === undefined) delete process.env.PROVIDER_STATE_STORE;
+  else process.env.PROVIDER_STATE_STORE = previousStateStore;
+  if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = previousNodeEnv;
   if (previousRpm === undefined) delete process.env.GOOGLE_RPM;
   else process.env.GOOGLE_RPM = previousRpm;
   if (previousBaseCooldown === undefined) delete process.env.PROVIDER_BASE_COOLDOWN_MS;

@@ -20,13 +20,13 @@ assert.equal(
 
 const parsed = parseScreenshotExtraction(JSON.stringify({
   transcript: 'Interview question from u/student: find the shortest path in a weighted graph.',
-  detectedPlatform: 'Reddit',
+  detectedPlatform: 'Discussion Forum',
   visibleTags: ['Graphs'],
   visibleHints: ['Non-negative edge weights'],
   warnings: [],
 }));
 assert.doesNotMatch(parsed.transcript, /u\/student/);
-assert.equal(parsed.detectedPlatform, 'Reddit');
+assert.equal(parsed.detectedPlatform, 'Discussion Forum');
 
 const firstId = buildScreenshotExternalId([{ data: png, mimeType: 'image/png' }]);
 const secondId = buildScreenshotExternalId([{ data: png, mimeType: 'image/png' }]);
@@ -39,7 +39,7 @@ const mockFetch: typeof fetch = async (_input, init) => {
   return new Response(JSON.stringify({
     candidates: [{ content: { parts: [{ text: JSON.stringify({
       transcript: 'A student was asked to reverse a linked list and explain the time complexity.',
-      detectedPlatform: 'Reddit',
+      detectedPlatform: 'Discussion Forum',
       visibleTags: ['Linked List'],
       visibleHints: ['Use three pointers'],
       warnings: ['One line was unclear'],
@@ -50,7 +50,7 @@ const result = await extractQuestionFromScreenshots(
   [{ data: png, mimeType: 'image/png' }],
   { apiKey: 'test-key', model: 'gemini-test', fetchImpl: mockFetch },
 );
-assert.equal(result.extraction.detectedPlatform, 'Reddit');
+assert.equal(result.extraction.detectedPlatform, 'Discussion Forum');
 const sent = JSON.parse(requestBody);
 assert.equal(sent.contents[0].parts[1].inlineData.mimeType, 'image/png');
 assert.equal(sent.contents[0].parts[1].inlineData.data, png.toString('base64'));

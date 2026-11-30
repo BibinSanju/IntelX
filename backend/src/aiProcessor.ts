@@ -18,6 +18,7 @@ import {
 } from './leetcodeEnrichmentService.js';
 import dotenv from 'dotenv';
 import { EXECUTOR_URL, executorHeaders } from './executorClient.js';
+import { cachedPipelineCall } from './pipelineJobs.js';
 dotenv.config();
 
 const pool = new Pool({
@@ -29,16 +30,15 @@ const prisma = new PrismaClient({ adapter });
 const PRIMARY_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
 
 async function createChatCompletion(options: { messages: any[]; temperature?: number; response_format?: any; max_tokens?: number }) {
-  const candidateModels = [
-    PRIMARY_MODEL,
-    'openai/gpt-oss-120b',
-    'openai/gpt-oss-20b',
-    'groq/compound-mini',
-    'qwen/qwen3.8-27b',
-    'qwen/qwen3.6-27b',
-    'llama-3.1-8b-instant',
-    'llama-3.3-70b-versatile',
-  ];
+  return cachedPipelineCall('groq-chat', { model: PRIMARY_MODEL, ...options }, () => requestChatCompletion(options));
+}
+
+async function requestChatCompletion(options: { messages: any[]; temperature?: number; response_format?: any; max_tokens?: number }) {
+  const candidateModels = [PRIMARY_MODEL, ...(process.env.GROQ_FALLBACK_MODELS || '').split(',').map(m => m.trim()).filter(Boolean)];
+  const profiles = JSON.parse(process.env.GROQ_MODEL_LIMITS || '{}');
+  for (const fallback of candidateModels.slice(1)) {
+    if (!profiles[fallback]) throw new Error(`A GROQ_MODEL_LIMITS profile is required for fallback model ${fallback}`);
+  }
   const models = [...new Set(candidateModels.filter(Boolean))] as string[];
 
   // Note: response_format: { type: "json_object" } triggers json_validate_failed bugs on gpt-oss models on Groq.
@@ -50,16 +50,21 @@ async function createChatCompletion(options: { messages: any[]; temperature?: nu
     try {
       console.log(`[Pipeline] Attempting Groq completion with model '${model}'...`);
       const maxTokens = options.max_tokens || 2048;
-      return await getProviderPool('groq').execute(async apiKey => {
-        const groq = new Groq({ apiKey, maxRetries: 0 });
+      return await getProviderPool('groq').execute(async (apiKey, signal) => {
+        const groq = new Groq({ apiKey, maxRetries: 0, timeout: 60000 });
         return groq.chat.completions.create({
           max_tokens: maxTokens,
           ...safeOptions,
           model,
-        });
+        }, { signal });
       }, {
+        model,
+        inputTokens: estimateTokens(options.messages), outputTokens: maxTokens,
         estimatedTokens: estimateTokens(options.messages) + maxTokens,
         operation: `chat:${model}`,
+        usage: result => result.usage ? {
+          tokens: result.usage.total_tokens, inputTokens: result.usage.prompt_tokens, outputTokens: result.usage.completion_tokens,
+        } : {},
       });
     } catch (err: any) {
       lastError = err;
@@ -271,12 +276,12 @@ ${studentHints.length ? studentHints.map((hint, index) => `${index + 1}. ${hint}
 
     let geminiResult;
     try {
-      geminiResult = await createGeminiProblemBrief({
+      geminiResult = await cachedPipelineCall('google-brief', { model: process.env.GEMINI_MODEL, raw: sanitizedRaw, studentTags, studentHints, requestedContentType }, () => createGeminiProblemBrief({
         rawText: sanitizedRaw,
         studentTags,
         studentHints,
         contentType: requestedContentType,
-      });
+      }));
       await prisma.stagedQuestion.update({
         where: { id: stagedQuestionId },
         data: {
@@ -289,6 +294,7 @@ ${studentHints.length ? studentHints.map((hint, index) => `${index + 1}. ${hint}
         }
       });
     } catch (error) {
+      if (error instanceof ProviderPoolExhaustedError) throw error;
       const message = error instanceof Error ? error.message.slice(0, 800) : 'Unknown Google AI Studio error';
       console.error(`[Pipeline] Google AI Studio preprocessing failed: ${message}`);
       await prisma.stagedQuestion.update({
@@ -500,6 +506,7 @@ Output ONLY JSON:
         });
       }
     } catch (enrichmentError) {
+      if (enrichmentError instanceof ProviderPoolExhaustedError) throw enrichmentError;
       console.warn('[Pipeline] LeetCode enrichment skipped:', enrichmentError);
       await prisma.stagedQuestion.update({
         where: { id: stagedQuestionId },
@@ -707,6 +714,7 @@ Output ONLY JSON:
           testCases = [...testCases, ...additional].slice(0, 10);
         }
       } catch (moreErr) {
+        if (moreErr instanceof ProviderPoolExhaustedError) throw moreErr;
         console.warn('[Pipeline] Additional test case synthesis skipped:', moreErr);
       }
     }
@@ -815,6 +823,7 @@ Output ONLY JSON with the fixed "solutionCode" and "testCases" array.`;
           if (healed.testCases && healed.testCases.length > 0) testCases = healed.testCases;
         }
       } catch (sandboxConnError) {
+        if (sandboxConnError instanceof ProviderPoolExhaustedError) throw sandboxConnError;
         console.warn(`[Pipeline] Sandbox connection error on attempt ${retryCount}:`, sandboxConnError);
         // Resilient fallback: If standalone executor service is offline, promote synthesized question to STAGED
         if (testCases.length > 0 && solutionCode) {
@@ -849,6 +858,7 @@ Output ONLY JSON with the fixed "solutionCode" and "testCases" array.`;
     console.log(`[Pipeline] Completed processing for StagedQuestion ${stagedQuestionId}. Status: ${finalStatus}`);
 
   } catch (error) {
+    if (error instanceof ProviderPoolExhaustedError) throw error;
     console.error(`[Pipeline] Catastrophic failure for ${stagedQuestionId}:`, error);
     const message = error instanceof Error ? error.message.slice(0, 800) : 'Unknown processing failure';
     await prisma.stagedQuestion.update({

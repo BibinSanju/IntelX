@@ -122,29 +122,29 @@ GOOGLE_API_KEYS=["google-key-01","google-key-02"]
 GROQ_API_KEYS=["groq-key-01","groq-key-02"]
 ```
 
-The existing singular `GOOGLE_API_KEY`, `GEMINI_API_KEY`, and `GROQ_API_KEY` variables remain valid and are automatically merged into their corresponding pool. Duplicate keys are removed. Logs and `/health` expose only key counts and irreversible short hashes, never credential values.
+The singular key variables remain valid. For 20 keys, use `GOOGLE_CREDENTIALS` and `GROQ_CREDENTIALS` JSON arrays with an `apiKey` and actual quota-owner `group` per key. Several keys in one Google project or Groq organization must use the same group. The simpler `*_API_KEYS` arrays are accepted for compatibility, but must not be used when keys share a quota owner because their owners cannot be inferred from key values. Logs expose only counts and short one-way hashes.
 
-This deployment assumes that every Google key belongs to a genuinely different Google project, so independent project ledgers are enabled by default:
+Explicit Google project IDs are used as durable shared quota buckets:
 
 ```env
 GOOGLE_QUOTA_SCOPE=per-project
 ```
 
-One common Google free-tier limit profile is applied independently to every project key. Each project therefore has its own RPM/TPM/RPD/TPD counters and `429` cooldown, so a throttled project can rotate to another healthy project. Explicitly set `GOOGLE_QUOTA_SCOPE=shared` if keys ever come from the same project.
+Each project has persistent request/token windows and a `429` cooldown. Keys with the same group share one budget. State is stored in PostgreSQL and shared across backend processes and restarts.
 
-This deployment also expects one personal Groq key from each of 20 independent personal organizations:
+Explicit Groq organization IDs group credentials by the quota owner:
 
 ```env
 GROQ_QUOTA_SCOPE=per-organization
 ```
 
-One common Groq free-tier profile is applied independently to every organization key. A `429` cools only that organization and rotates to the next healthy personal key. Set `GROQ_QUOTA_SCOPE=shared` if any keys belong to the same Groq account or organization, because Groq quotas are organization-level.
+Groq request/input/output token windows persist per organization and model. Per-model Groq fallback models must have their own verified profile in `GROQ_MODEL_LIMITS`; otherwise fallbacks stay disabled. `429` honors `Retry-After` and defers that quota bucket.
 
 As of September 2026, the Gemini API rejects legacy standard keys; use current Google AI Studio authorization keys. See [Google's key migration guidance](https://ai.google.dev/gemini-api/docs/api-key). A complete non-secret template is available in `backend/.env.example`.
 
-Keys from one Google project share its limits, and Groq limits apply at organization level. Therefore, adding keys from the same quota scope improves credential failover but does not multiply throughput. In shared mode the pool applies one aggregate safety budget and a `429` pauses the provider before retrying. In Google `per-project` and Groq `per-organization` modes, each independent quota owner has separate usage counters and cooldown. All modes round-robin healthy keys, disable credentials rejected with `401`/`403`, honor `Retry-After`, use exponential backoff with jitter, limit concurrency, and stop after bounded attempts instead of creating a retry storm.
+The pool round-robins eligible credentials, disables invalid `401` keys, defers throttled/forbidden keys with bounded backoff, and enforces per-account concurrency in PostgreSQL. Token estimates reserve quota before calls; provider-reported token/audio usage replaces the reservation after successful calls. The tokenizer estimate is conservative, not the provider's own count. An oversized request is rejected before it can create an endless retry loop.
 
-Google's current limits vary by project, model, and tier, so periodically compare the active values from the [AI Studio rate-limit page](https://ai.google.dev/gemini-api/docs/rate-limits) with these settings. This deployment uses one common Gemini 3.8 Flash free-tier profile for all 20 projects, with roughly 10% safety headroom below the currently visible 5 RPM, 250,000 TPM, and 20 RPD values:
+Google limits vary by project, model, and tier. Verify your active values in the [AI Studio rate-limit page](https://ai.google.dev/gemini-api/docs/rate-limits); edit the `GOOGLE_*` settings or model profiles to match. The sample values below are only conservative defaults:
 
 ```env
 GOOGLE_RPM=4
@@ -154,7 +154,7 @@ GOOGLE_TPD=0
 GOOGLE_CONCURRENCY=1
 ```
 
-For the default Groq `openai/gpt-oss-120b` model, the [published free-plan limits](https://console.groq.com/docs/rate-limits) are currently 30 RPM, 1,000 RPD, 8,000 TPM, and 200,000 TPD. The application defaults to roughly 90% of those ceilings:
+Groq limits vary by model and organization. Check the [Groq limits page](https://console.groq.com/docs/rate-limits) and set the environment budgets to your actual model and org values. Sample values are not guaranteed quotas:
 
 ```env
 GROQ_RPM=27
@@ -203,24 +203,6 @@ The larger catalog is rotated by day and provider. A normal batch fetches no mor
 
 All theory sources use the same BeautifulSoup-to-Markdown and `/api/ingest` path, marked with `source_metadata.content_type=theory`; JavaTPoint interview and quiz records additionally carry `source_metadata.content_kind`. Gemini prepares the evidence brief; Groq produces a reference answer, expected concepts and keywords, and a 100-point rubric. Theory items skip LeetCode matching and Python sandboxing, undergo duplicate detection, enter faculty staging, and export as Moodle essay questions.
 
-Reddit is supported as an OAuth-only, explicitly approved source for student interview recollections. The default source set is `r/leetcode`, `r/cscareerquestions`, and `r/developersIndia`. The scraper searches the approved API at `https://oauth.reddit.com/r/{subreddit}/search`, retrieves up to three top-level discussion excerpts from `/r/{subreddit}/comments/{postId}`, omits author identity, filters NSFW/stickied/unrelated posts, and records the stable ID as `reddit:{postId}`. Gemini classifies each retained recollection as programming or theory before it enters the corresponding branch.
-
-Reddit's [Responsible Builder Policy](https://support.reddithelp.com/hc/en-us/articles/42728983564564-Responsible-Builder-Policy) requires explicit approval. Reddit ingestion remains disabled unless `REDDIT_API_APPROVED=true` and approved `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, and `REDDIT_USER_AGENT` values are configured. The system does not fall back to anonymous `.json` scraping.
-
-Reddit content can also be imported without any automated Reddit request. Copy `scraper/reddit_manual.example.json`, paste the public post title/body and up to three useful comment excerpts, and keep the Reddit post ID and subreddit in the template. Validate the file first:
-
-```bash
-python scraper/manual_reddit_import.py path/to/reddit-post.json --dry-run
-```
-
-With the backend running, submit the validated record through the normal Gemini/Groq pipeline:
-
-```bash
-python scraper/manual_reddit_import.py path/to/reddit-post.json
-```
-
-The importer also accepts a locally saved standard Reddit thread JSON payload (`[post_listing, comment_listing]`). It never contacts Reddit, ignores author fields, retains no account identity, rejects deleted/NSFW/stickied/unrelated content, uses `reddit:{postId}` for idempotency, and sends accepted records to `POST /api/ingest`. Set `FEEDER_API_URL` or pass `--api-base` if the backend is not at `http://localhost:3000`.
-
 Faculty screenshot ingestion is available at `POST /api/ingest/screenshots`; no frontend control is connected yet. The endpoint requires a faculty JWT in `Authorization: Bearer <token>` and multipart files under the `screenshots` field. A request may contain 1-6 genuine PNG, JPEG, or WebP images, with a 4 MB per-image and 12 MB combined limit. Optional text fields are `notes`, `tags`, `hints`, and `source_url`.
 
 ```bash
@@ -253,4 +235,6 @@ curl -X POST http://localhost:3000/api/ingest/text \
 
 The server normalizes the description, creates a stable `faculty-text:` fingerprint for exact duplicate protection, records the submitting faculty ID and non-sensitive context, and queues the same Gemini brief -> Groq -> programming/theory -> semantic deduplication -> staging pipeline used by every other source.
 
-Run coding, theory, and Reddit ingestion manually with `python scraper/nightly_feeder.py 10 8 4`, where the limits are LeetCode, total theory, and approved Reddit items respectively. Run only theory ingestion with `python scraper/theory_scraper.py 8`.
+The scraper machine credential is `SCRAPER_API_TOKEN` in the repository-root `.env` (also available to local Python through `backend/.env`). Set the same secret in the GitHub Actions secret named `SCRAPER_API_TOKEN`. The backend's `/api/ingest` accepts this only in `X-Scraper-Token`; the token cannot authorize faculty or student routes. Scrapers use HTTPS for remote APIs, disable redirects so credentials cannot leak, retry temporary gateway failures, attach a stable idempotency ID, and fail the batch visibly on authentication or delivery errors.
+
+Pipeline jobs and provider quota ledgers are persisted in PostgreSQL. A background worker reclaims jobs after restart, applies bounded delayed retries when provider budgets cool down, and caches completed Gemini/Groq calls per question so a retry resumes without repeating successful model work. Run coding and theory ingestion with `python scraper/nightly_feeder.py 10 8`, where the limits are LeetCode and total theory items respectively. Run only theory ingestion with `python scraper/theory_scraper.py 8`.

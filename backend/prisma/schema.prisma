@@ -46,6 +46,31 @@ model StagedQuestion {
   
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+  job             PipelineJob?
+}
+
+model ProviderState {
+  id   String @id
+  data Json
+}
+
+model PipelineJob {
+  questionId String @id
+  question StagedQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  state String @default("queued")
+  attempts Int @default(0)
+  availableAt DateTime @default(now())
+  leaseUntil DateTime?
+  lastError String?
+  calls PipelineCall[]
+  @@index([state, availableAt])
+}
+
+model PipelineCall {
+  id String @id
+  questionId String
+  job PipelineJob @relation(fields: [questionId], references: [questionId], onDelete: Cascade)
+  result Json
 }
 
 model User {

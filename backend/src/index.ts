@@ -7,6 +7,8 @@ import { PrismaPg } from '@prisma/adapter-pg'
 import { Pool } from 'pg'
 import bcrypt from 'bcryptjs'
 import { processQuestionInBackground } from './aiProcessor.js'
+import { enqueueQuestion, startPipelineWorker } from './pipelineJobs.js'
+import { requireIngestionAuth } from './auth.js'
 import { JWT_SECRET, requireAuth, signToken, safeEqual, resolveCorsOrigin, type AppEnv, type Role } from './auth.js'
 import { buildMoodleCodeRunnerXml } from './moodleXmlBuilder.js'
 import { validateOnExecutor } from './executorClient.js'
@@ -53,13 +55,13 @@ app.get('/', (c) => {
   return c.json({ status: 'live', message: 'Backend Engine is running 🚀' })
 })
 
-app.get('/health', (c) => {
+app.get('/health', async (c) => {
   try {
     return c.json({
       status: 'healthy',
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
-      providerPools: getProviderPoolSnapshots(),
+      providerPools: await getProviderPoolSnapshots(),
     })
   } catch (error) {
     return c.json({
@@ -117,7 +119,7 @@ app.post('/api/ingest/text', async (c) => {
       },
     })
 
-    processQuestionInBackground(stagedQuestion.id).catch(console.error)
+    await enqueueQuestion(stagedQuestion.id)
     return c.json({
       success: true,
       message: 'Faculty description was queued for curation.',
@@ -265,7 +267,7 @@ app.post('/api/ingest/screenshots', async (c) => {
 
     // Buffers become unreachable after this request; only extracted text and
     // non-identifying audit metadata are retained.
-    processQuestionInBackground(stagedQuestion.id).catch(console.error)
+    await enqueueQuestion(stagedQuestion.id)
     return c.json({
       success: true,
       message: 'Screenshots were extracted and queued for curation.',
@@ -296,7 +298,7 @@ app.post('/api/ingest/screenshots', async (c) => {
 })
 
 // Phase 1: Ingestion API (For Scraper & Student Feeder)
-app.post('/api/ingest', authenticated, async (c) => {
+app.post('/api/ingest', requireIngestionAuth(), async (c) => {
   try {
     const body = await c.req.json()
     const { raw_text, source, source_url, external_id, source_metadata } = body
@@ -349,7 +351,7 @@ app.post('/api/ingest', authenticated, async (c) => {
     })
 
     // Trigger AI processing in background
-    processQuestionInBackground(stagedQuestion.id).catch(console.error)
+    await enqueueQuestion(stagedQuestion.id)
 
     return c.json({ 
       success: true, 
@@ -928,3 +930,4 @@ serve({
   port,
   hostname: '0.0.0.0'
 })
+startPipelineWorker(processQuestionInBackground)

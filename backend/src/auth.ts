@@ -52,6 +52,20 @@ export function requireAuth(...roles: Role[]) {
   }
 }
 
+/** Dedicated ingestion-only machine credential; it never grants faculty/user access. */
+export function requireIngestionAuth() {
+  const userAuth = requireAuth();
+  return async (c: Context<AppEnv>, next: Next) => {
+    const supplied = c.req.header('X-Scraper-Token');
+    if (supplied !== undefined) {
+      const expected = process.env.SCRAPER_API_TOKEN || '';
+      if (expected.length < 32 || !safeEqual(supplied, expected)) return c.json({ success: false, error: 'Invalid scraper credential' }, 401);
+      return next();
+    }
+    return userAuth(c, next);
+  };
+}
+
 /** Constant-time string comparison (for invite codes / shared secrets). */
 export function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a)

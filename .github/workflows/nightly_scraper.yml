@@ -14,10 +14,6 @@ on:
         description: 'Total source-balanced theory questions to scrape and stage'
         required: true
         default: '8'
-      reddit_limit:
-        description: 'Approved Reddit interview-recollection posts to stage'
-        required: true
-        default: '4'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -54,15 +50,10 @@ jobs:
           fi
           LIMIT="${{ inputs.question_limit || '10' }}"
           THEORY_LIMIT="${{ inputs.theory_limit || '8' }}"
-          REDDIT_LIMIT="${{ inputs.reddit_limit || '4' }}"
-          python nightly_feeder.py "$LIMIT" "$THEORY_LIMIT" "$REDDIT_LIMIT"
+          python nightly_feeder.py "$LIMIT" "$THEORY_LIMIT"
         env:
           FEEDER_API_URL: ${{ secrets.FEEDER_API_URL }}
-          REDDIT_API_APPROVED: ${{ vars.REDDIT_API_APPROVED }}
-          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
-          REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
-          REDDIT_USER_AGENT: ${{ vars.REDDIT_USER_AGENT }}
-          REDDIT_SUBREDDITS: ${{ vars.REDDIT_SUBREDDITS }}
+          SCRAPER_API_TOKEN: ${{ secrets.SCRAPER_API_TOKEN }}
 
       - name: 📊 Log Completion
         run: echo "✅ Nightly scraper completed and queued accepted questions for backend processing."

@@ -13,6 +13,7 @@ import requests
 from dotenv import load_dotenv
 
 from leetcode_scraper import LeetCodeScraper
+from feeder_client import submit_payload
 
 
 env_path = os.path.join(os.path.dirname(__file__), "..", "backend", ".env")
@@ -40,11 +41,11 @@ def submit_question(question: dict) -> bool:
         },
     }
     try:
-        response = requests.post(f"{API_BASE}/api/ingest", json=payload, timeout=15)
-        if response.status_code in (200, 201):
+        response = submit_payload(API_BASE, payload)
+        if response.status_code in (200, 201, 202):
             print(f"Queued {question.get('title')}: {response.json().get('questionId')}")
             return True
-        print(f"Failed {question.get('title')}: HTTP {response.status_code} {response.text}")
+        print(f"Failed {question.get('title')}: HTTP {response.status_code}")
     except requests.RequestException as error:
         print(f"Failed {question.get('title')}: {error}")
     return False
@@ -58,6 +59,8 @@ def main() -> None:
         accepted += int(submit_question(question))
         time.sleep(0.25)
     print(f"Accepted {accepted}/{len(questions)} questions into the staged AI pipeline.")
+    if accepted != len(questions) or not questions:
+        raise RuntimeError('LeetCode batch failed or produced no questions.')
 
 
 if __name__ == "__main__":

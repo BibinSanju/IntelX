@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import {
   ProviderHttpError,
   ProviderKeyPool,
+  loadProviderCredentials,
   loadProviderKeys,
   loadProviderLimits,
   type ProviderPoolLimits,
 } from './providerKeyPool.js';
+import { MemoryProviderStateStore } from './providerStateStore.js';
 
 assert.deepEqual(
   loadProviderKeys('google', {
@@ -20,6 +22,9 @@ assert.equal(loadProviderLimits('groq', {} as NodeJS.ProcessEnv).quotaScope, 'pe
 assert.equal(loadProviderLimits('groq', { GROQ_QUOTA_SCOPE: 'shared' } as NodeJS.ProcessEnv).quotaScope, 'shared');
 assert.equal(loadProviderLimits('google', {} as NodeJS.ProcessEnv).maxAttempts, 20);
 assert.equal(loadProviderLimits('groq', {} as NodeJS.ProcessEnv).maxAttempts, 20);
+assert.deepEqual(loadProviderCredentials('groq', {
+  GROQ_CREDENTIALS: '[{"apiKey":"same-org-a","group":"org-1"},{"apiKey":"same-org-b","group":"org-1"},{"apiKey":"other-org","group":"org-2"}]',
+} as NodeJS.ProcessEnv).map(entry => entry.group), ['org-1', 'org-1', 'org-2']);
 assert.deepEqual(
   {
     rpm: loadProviderLimits('google', {} as NodeJS.ProcessEnv).requestsPerMinute,
@@ -47,6 +52,27 @@ const limits: ProviderPoolLimits = {
   dayWindowMs: 100,
 };
 
+// Separate worker instances share the durable-store contract and therefore the same quota bucket.
+const sharedStore = new MemoryProviderStateStore();
+const workerOne = new ProviderKeyPool('groq', [{ apiKey: 'worker-one', group: 'org-shared' }], {
+  ...limits, quotaScope: 'per-organization', requestsPerMinute: 1, minuteWindowMs: 60,
+}, sharedStore);
+const workerTwo = new ProviderKeyPool('groq', [{ apiKey: 'worker-two', group: 'org-shared' }], {
+  ...limits, quotaScope: 'per-organization', requestsPerMinute: 1, minuteWindowMs: 60,
+}, sharedStore);
+await workerOne.execute(async () => 'reserved');
+const sharedStarted = Date.now();
+await workerTwo.execute(async () => 'after-quota-window');
+assert.ok(Date.now() - sharedStarted >= 40, 'separate workers sharing an org must share durable request budgets');
+
+const tooLargePool = new ProviderKeyPool('groq', ['one'], { ...limits, tokensPerMinute: 20 });
+await assert.rejects(() => tooLargePool.execute(async () => 'never', { estimatedTokens: 21 }), /exceeds configured tokens/);
+
+const modelScopedPool = new ProviderKeyPool('groq', [{ apiKey: 'a', group: 'org-1' }, { apiKey: 'b', group: 'org-2' }], limits,
+  new MemoryProviderStateStore(), { modelA: { requestsPerMinute: 1, quotaGroup: 'model-a' }, modelB: { requestsPerMinute: 2, quotaGroup: 'model-b' } });
+await modelScopedPool.execute(async () => 'model-a', { model: 'modelA' });
+await modelScopedPool.execute(async () => 'model-b', { model: 'modelB' });
+
 const rotatingPool = new ProviderKeyPool('google', ['secret-a', 'secret-b'], limits);
 const attempted: string[] = [];
 const rotationStarted = Date.now();
@@ -68,7 +94,7 @@ const authResult = await authPool.execute(async key => {
   return 'healthy';
 });
 assert.equal(authResult, 'healthy');
-assert.equal(authPool.snapshot().disabledKeys, 1);
+assert.equal((await authPool.snapshot()).disabledKeys, 1);
 
 const pacedPool = new ProviderKeyPool('google', ['paced-key-a', 'paced-key-b'], {
   ...limits,
@@ -105,7 +131,7 @@ const perProjectResult = await perProjectRotationPool.execute(async key => {
 });
 assert.equal(perProjectResult, 'continued');
 assert.deepEqual(perProjectAttempts, ['limited-project', 'healthy-project']);
-assert.equal(perProjectRotationPool.snapshot().providerCooldownMs, 0, 'one project must not cool the whole Google pool');
+assert.equal((await perProjectRotationPool.snapshot()).providerCooldownMs, 0, 'one project must not cool the whole Google pool');
 
 const twentyProjectKeys = Array.from({ length: 20 }, (_, index) => `project-${index + 1}-key`);
 const twentyProjectPool = new ProviderKeyPool('google', twentyProjectKeys, {
@@ -136,6 +162,6 @@ const twentiethOrganizationResult = await twentyOrganizationPool.execute(async k
 });
 assert.equal(twentiethOrganizationResult, 'twentieth-organization-healthy');
 assert.deepEqual(visitedOrganizations, twentyPersonalGroqKeys, 'a request can rotate across all 20 personal organizations');
-assert.equal(twentyOrganizationPool.snapshot().providerCooldownMs, 0);
+assert.equal((await twentyOrganizationPool.snapshot()).providerCooldownMs, 0);
 
 console.log('Provider key pool unit tests passed.');

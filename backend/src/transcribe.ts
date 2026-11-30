@@ -1,6 +1,7 @@
 import { Groq, toFile } from 'groq-sdk';
 import { ProviderPoolExhaustedError, getProviderPool } from './providerKeyPool.js';
 import dotenv from 'dotenv';
+import { measureAudioSeconds } from './audioDuration.js';
 dotenv.config();
 
 // Domain priming prompt to bias Whisper toward technical, algorithmic, and programming terms
@@ -31,24 +32,27 @@ export async function transcribeAudio(
   ];
 
   let lastError: any = null;
+  const audioSeconds = await measureAudioSeconds(buffer);
 
   for (const model of candidateModels) {
     try {
       console.log(`[STT] Sending audio to Groq Whisper model '${model}'... (${(buffer.length / 1024).toFixed(1)} KB)`);
       const startTime = Date.now();
 
-      const response = await getProviderPool('groq-audio').execute(async apiKey => {
-        const groq = new Groq({ apiKey, maxRetries: 0 });
+      const response = await getProviderPool('groq-audio').execute(async (apiKey, signal) => {
+        const groq = new Groq({ apiKey, maxRetries: 0, timeout: 60000 });
         const uploadableFile = await toFile(buffer, fileName, { type: mimeType });
         return groq.audio.transcriptions.create({
           file: uploadableFile,
           model,
           prompt: CODING_DOMAIN_PROMPT,
-          response_format: 'json',
+          response_format: 'verbose_json',
           temperature: 0.0,
-        });
+        }, { signal });
       }, {
+        model, audioSeconds,
         operation: `transcription:${model}`,
+        usage: result => ({ audioSeconds: Math.max(10, Math.ceil(Number((result as any).duration) || audioSeconds)) }),
       });
 
       const elapsed = Date.now() - startTime;

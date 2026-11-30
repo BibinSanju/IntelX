@@ -371,8 +371,9 @@ def fetch_theory_questions(limit: int = 8) -> List[Dict]:
 
 
 def ingest_theory_question(question: Dict, api_base: str) -> bool:
+    from feeder_client import submit_payload
     try:
-        response = requests.post(f"{api_base}/api/ingest", json={
+        response = submit_payload(api_base, {
             "raw_text": question["raw_text"],
             "source": question["source"],
             "tags": question["tags"],
@@ -380,11 +381,11 @@ def ingest_theory_question(question: Dict, api_base: str) -> bool:
             "source_url": question["source_url"],
             "external_id": question["external_id"],
             "source_metadata": question["source_metadata"],
-        }, timeout=15)
-        if response.status_code in {200, 201}:
+        })
+        if response.status_code in {200, 201, 202}:
             print(f"Queued theory question '{question['title']}' -> {response.json().get('questionId')}")
             return True
-        print(f"Ingestion failed for '{question['title']}': HTTP {response.status_code} {response.text}")
+        print(f"Ingestion failed for '{question['title']}': HTTP {response.status_code}")
     except requests.RequestException as exc:
         print(f"Feeder API unavailable for '{question['title']}': {exc}")
     return False
@@ -401,6 +402,8 @@ def main() -> None:
     questions = fetch_theory_questions(args.limit)
     accepted = sum(1 for question in questions if ingest_theory_question(question, api_base))
     print(f"Theory feeder complete: {accepted}/{len(questions)} accepted for background processing.")
+    if accepted != len(questions) or not questions:
+        raise RuntimeError('Theory batch failed or produced no questions.')
 
 
 if __name__ == "__main__":

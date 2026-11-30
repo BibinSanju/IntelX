@@ -133,7 +133,7 @@ Privacy requirements: omit usernames, display names, avatars, profile details, t
 
 Return only the requested structured JSON.`;
 
-  const requestWithKey = async (apiKey: string) => {
+  const requestWithKey = async (apiKey: string, signal?: AbortSignal) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -154,7 +154,7 @@ Return only the requested structured JSON.`;
             'Content-Type': 'application/json',
             'x-goog-api-key': apiKey,
           },
-          signal: controller.signal,
+          signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
           body: JSON.stringify({
             contents: [{ role: 'user', parts }],
             generationConfig: {
@@ -182,9 +182,8 @@ Return only the requested structured JSON.`;
         },
       );
       if (!response.ok) {
-        const detail = (await response.text()).slice(0, 800);
         throw new ProviderHttpError(
-          `Google screenshot extraction failed (${response.status}): ${detail || response.statusText}`,
+          `Google screenshot extraction failed (${response.status})`,
           response.status,
           response.headers,
         );
@@ -198,7 +197,7 @@ Return only the requested structured JSON.`;
         const blockReason = payload.promptFeedback?.blockReason;
         throw new Error(`Google Vision returned no content${blockReason ? ` (${blockReason})` : ''}.`);
       }
-      return { extraction: parseScreenshotExtraction(responseText), model };
+      return { extraction: parseScreenshotExtraction(responseText), model, usage: payload.usageMetadata };
     } finally {
       clearTimeout(timeout);
     }
@@ -213,7 +212,10 @@ Return only the requested structured JSON.`;
   // Vision token usage varies with image resolution. Reserve a conservative
   // amount in the same per-project ledger used by text preprocessing.
   return getProviderPool('google').execute(requestWithKey, {
+    model, inputTokens: 17000, outputTokens: 5000,
     estimatedTokens: 17_000,
     operation: 'screenshot-extraction',
+    usage: result => result.usage ? { tokens: result.usage.promptTokenCount, inputTokens: result.usage.promptTokenCount,
+      outputTokens: (result.usage.candidatesTokenCount || 0) + (result.usage.thoughtsTokenCount || 0) } : {},
   });
 }

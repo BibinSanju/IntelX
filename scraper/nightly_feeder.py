@@ -6,7 +6,7 @@ import json
 from dotenv import load_dotenv
 from content_normalizer import html_to_markdown
 from theory_scraper import fetch_theory_questions
-from reddit_scraper import fetch_reddit_questions
+from feeder_client import submit_payload
 
 # Load env variables from backend
 env_path = os.path.join(os.path.dirname(__file__), '..', 'backend', '.env')
@@ -115,7 +115,7 @@ def ingest_to_pipeline(question_data):
         "source_url": question_data.get("source_url"),
         "external_id": (
             question_data.get("external_id")
-            if str(question_data.get("external_id", "")).startswith(("leetcode:", "theory:", "reddit:"))
+            if str(question_data.get("external_id", "")).startswith(("leetcode:", "theory:"))
             else f"leetcode:{question_data.get('external_id')}" if question_data.get("external_id") else None
         ),
         "source_metadata": question_data.get("source_metadata") or {
@@ -126,27 +126,25 @@ def ingest_to_pipeline(question_data):
         },
     }
     try:
-        res = requests.post(url, json=payload, timeout=10)
-        if res.status_code in [200, 201]:
+        res = submit_payload(API_BASE, payload)
+        if res.status_code in [200, 201, 202]:
             data = res.json()
             print(f"✅ Queued '{question_data['title']}' -> StagedQuestion ID: {data.get('questionId')}")
             return True
         else:
-            print(f"⚠️ Ingestion endpoint returned {res.status_code} for '{question_data['title']}': {res.text}")
+            print(f"Ingestion returned HTTP {res.status_code} for '{question_data['title']}'")
             return False
     except requests.exceptions.RequestException as exc:
         print(f"⚠️ Feeder API at {API_BASE} not reachable: {exc}")
         return False
 
-def run_nightly_feeder(limit=5, theory_limit=8, reddit_limit=4):
+def run_nightly_feeder(limit=5, theory_limit=8):
     print("🌙 --- Starting Nightly Problem Feeder Scraper ---")
     coding_questions = fetch_leetcode_recent_questions(limit=limit)
     theory_questions = fetch_theory_questions(limit=theory_limit)
-    reddit_questions = fetch_reddit_questions(limit=reddit_limit)
-    questions = [*coding_questions, *theory_questions, *reddit_questions]
+    questions = [*coding_questions, *theory_questions]
     print(
-        f"📊 Found {len(coding_questions)} coding, {len(theory_questions)} theory, "
-        f"and {len(reddit_questions)} Reddit questions."
+        f"📊 Found {len(coding_questions)} coding and {len(theory_questions)} theory questions."
     )
     
     success_count = 0
@@ -155,9 +153,10 @@ def run_nightly_feeder(limit=5, theory_limit=8, reddit_limit=4):
             success_count += 1
             
     print(f"🏁 Nightly Feeder Run Complete: {success_count}/{len(questions)} accepted for background processing.")
+    if success_count != len(questions) or not questions:
+        raise RuntimeError('Feeder did not successfully submit the batch; inspect source availability and scraper authentication.')
 
 if __name__ == "__main__":
     limit_arg = int(sys.argv[1]) if len(sys.argv) > 1 else 5
     theory_limit_arg = int(sys.argv[2]) if len(sys.argv) > 2 else 8
-    reddit_limit_arg = int(sys.argv[3]) if len(sys.argv) > 3 else 4
-    run_nightly_feeder(limit=limit_arg, theory_limit=theory_limit_arg, reddit_limit=reddit_limit_arg)
+    run_nightly_feeder(limit=limit_arg, theory_limit=theory_limit_arg)

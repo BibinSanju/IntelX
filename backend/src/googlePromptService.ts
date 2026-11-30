@@ -127,7 +127,7 @@ ${studentHints}
 
 Return the structured brief only. Distinguish source claims from model inference.`;
 
-  const requestWithKey = async (apiKey: string): Promise<{ brief: GeminiProblemBrief; model: string }> => {
+  const requestWithKey = async (apiKey: string, signal?: AbortSignal) => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -139,7 +139,7 @@ Return the structured brief only. Distinguish source claims from model inference
             'Content-Type': 'application/json',
             'x-goog-api-key': apiKey,
           },
-          signal: controller.signal,
+          signal: signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
           body: JSON.stringify({
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
             generationConfig: {
@@ -170,9 +170,8 @@ Return the structured brief only. Distinguish source claims from model inference
       );
 
       if (!response.ok) {
-        const detail = (await response.text()).slice(0, 800);
         throw new ProviderHttpError(
-          `Google AI Studio request failed (${response.status}): ${detail || response.statusText}`,
+          `Google AI Studio request failed (${response.status})`,
           response.status,
           response.headers,
         );
@@ -188,7 +187,7 @@ Return the structured brief only. Distinguish source claims from model inference
         throw new Error(`Google AI Studio returned no content${blockReason ? ` (${blockReason})` : ''}.`);
       }
 
-      return { brief: parseGeminiJson(responseText), model };
+      return { brief: parseGeminiJson(responseText), model, usage: payload.usageMetadata };
     } finally {
       clearTimeout(timeout);
     }
@@ -201,8 +200,11 @@ Return the structured brief only. Distinguish source claims from model inference
   }
 
   return getProviderPool('google').execute(requestWithKey, {
-    estimatedTokens: estimateTokens(prompt) + 2_500,
+    model,
+    estimatedTokens: estimateTokens(prompt), inputTokens: estimateTokens(prompt), outputTokens: 2500,
     operation: 'problem-brief',
+    usage: result => result.usage ? { tokens: result.usage.promptTokenCount, inputTokens: result.usage.promptTokenCount,
+      outputTokens: (result.usage.candidatesTokenCount || 0) + (result.usage.thoughtsTokenCount || 0) } : {},
   });
 }
 
