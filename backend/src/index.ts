@@ -587,9 +587,10 @@ app.post('/api/staged/:id/approve', facultyOnly, async (c) => {
 app.delete('/api/staged/:id', facultyOnly, async (c) => {
   try {
     const id = c.req.param('id')
-    await prisma.stagedQuestion.delete({
-      where: { id }
-    })
+    const { count } = await prisma.stagedQuestion.deleteMany({ where: { id } })
+    if (count === 0) {
+      return c.json({ success: false, error: 'Question not found (it may already have been discarded)' }, 404)
+    }
     return c.json({ success: true, message: 'Question discarded' })
   } catch (error) {
     console.error('Discard error:', error)
