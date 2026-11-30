@@ -26,10 +26,15 @@ export async function transcribeAudio(
   fileName: string = 'recording.webm', 
   mimeType: string = 'audio/webm'
 ): Promise<TranscriptionResult> {
+  const primaryModel = process.env.GROQ_AUDIO_MODEL || 'whisper-large-v3-turbo';
   const candidateModels = [
-    'whisper-large-v3-turbo',
-    'whisper-large-v3',
+    primaryModel,
+    ...(process.env.GROQ_AUDIO_FALLBACK_MODELS || '').split(',').map(model => model.trim()).filter(Boolean),
   ];
+  const profiles = JSON.parse(process.env.GROQ_AUDIO_MODEL_LIMITS || '{}');
+  for (const fallback of candidateModels.slice(1)) {
+    if (!profiles[fallback]) throw new Error(`A GROQ_AUDIO_MODEL_LIMITS profile is required for fallback model ${fallback}`);
+  }
 
   let lastError: any = null;
   const audioSeconds = await measureAudioSeconds(buffer);
@@ -66,7 +71,7 @@ export async function transcribeAudio(
     } catch (err: any) {
       lastError = err;
       if (err instanceof ProviderPoolExhaustedError) throw err;
-      console.warn(`[STT] Model '${model}' failed (${err.status || err.name}: ${err.message}). Trying next candidate...`);
+      console.warn(`[STT] Model '${model}' failed (${err.status || err.name}). Trying next candidate...`);
     }
   }
 

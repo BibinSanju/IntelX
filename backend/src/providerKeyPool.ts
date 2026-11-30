@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { getEncoding } from 'js-tiktoken';
 import { MemoryProviderStateStore, PostgresProviderStateStore, type ProviderStateStore, type Usage } from './providerStateStore.js';
 
-export type ProviderPoolName = 'google' | 'groq' | 'groq-audio';
+export type ProviderPoolName = 'groq' | 'groq-audio';
 export interface ProviderPoolLimits {
   quotaScope: 'shared' | 'per-project' | 'per-organization';
   requestsPerMinute: number; tokensPerMinute: number; requestsPerDay: number; tokensPerDay: number;
@@ -48,7 +48,7 @@ function parseKeys(value?: string): string[] {
   return values.map(v => v.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
 }
 export function loadProviderCredentials(provider: ProviderPoolName, env = process.env): Credential[] {
-  const prefix = provider === 'google' ? 'GOOGLE' : 'GROQ';
+  const prefix = 'GROQ';
   const configured = env[`${prefix}_CREDENTIALS`];
   if (configured) {
     const entries = JSON.parse(configured);
@@ -64,29 +64,28 @@ export function loadProviderCredentials(provider: ProviderPoolName, env = proces
     }
     return [...seen].map(([apiKey, group]) => ({ apiKey, group }));
   }
-  const values = provider === 'google'
-    ? [env.GOOGLE_API_KEYS, env.GEMINI_API_KEYS, env.GOOGLE_AI_STUDIO_API_KEYS, env.GOOGLE_API_KEY, env.GEMINI_API_KEY, env.GOOGLE_AI_STUDIO_API_KEY]
-    : [env.GROQ_API_KEYS, env.GROQ_API_KEY];
+  const values = [env.GROQ_API_KEYS, env.GROQ_API_KEY];
   const scope = env[`${prefix}_QUOTA_SCOPE`];
-  // Without explicit ownership configuration, assume shared quota, never multiply it.
+  // Legacy arrays can represent separate organizations only when the operator sets
+  // per-organization explicitly. Use GROQ_CREDENTIALS to record owners accurately.
   return [...new Set(values.flatMap(parseKeys))].map(apiKey => ({ apiKey,
     group: scope === 'per-project' || scope === 'per-organization' ? id(apiKey) : 'shared' }));
 }
 export const loadProviderKeys = (provider: ProviderPoolName, env = process.env) => loadProviderCredentials(provider, env).map(c => c.apiKey);
 export function loadProviderLimits(provider: ProviderPoolName, env = process.env): ProviderPoolLimits {
-  const google = provider === 'google'; const audio = provider === 'groq-audio';
-  const prefix = google ? 'GOOGLE' : audio ? 'GROQ_AUDIO' : 'GROQ';
+  const audio = provider === 'groq-audio';
+  const prefix = audio ? 'GROQ_AUDIO' : 'GROQ';
   const n = (suffix: string, fallback: number, min = 0) => number(env[`${prefix}_${suffix}`], fallback, min);
   return {
-    quotaScope: env[`${google ? 'GOOGLE' : 'GROQ'}_QUOTA_SCOPE`] === 'shared' ? 'shared' : google ? 'per-project' : 'per-organization',
-    requestsPerMinute: n('RPM', google ? 4 : audio ? 18 : 27),
-    requestsPerDay: n('RPD', google ? 18 : audio ? 1800 : 900),
-    tokensPerMinute: n('TPM', google ? 225000 : audio ? 0 : 7200),
-    tokensPerDay: n('TPD', google || audio ? 0 : 180000),
+    quotaScope: env.GROQ_QUOTA_SCOPE === 'shared' ? 'shared' : 'per-organization',
+    requestsPerMinute: n('RPM', audio ? 18 : 27),
+    requestsPerDay: n('RPD', audio ? 1800 : 900),
+    tokensPerMinute: n('TPM', audio ? 0 : 7200),
+    tokensPerDay: n('TPD', audio ? 0 : 180000),
     inputTokensPerMinute: n('ITPM', 0), outputTokensPerMinute: n('OTPM', 0),
     audioSecondsPerHour: n('ASH', audio ? 6480 : 0), audioSecondsPerDay: n('ASD', audio ? 25920 : 0),
     concurrency: n('CONCURRENCY', 1, 1),
-    maxAttempts: number(env[`${google ? 'GOOGLE' : 'GROQ'}_MAX_ATTEMPTS`] ?? env.PROVIDER_MAX_ATTEMPTS, 20, 1),
+    maxAttempts: number(env.GROQ_MAX_ATTEMPTS ?? env.PROVIDER_MAX_ATTEMPTS, 20, 1),
     maxQueueWaitMs: number(env.PROVIDER_MAX_QUEUE_WAIT_MS, 120000, 1),
     baseCooldownMs: number(env.PROVIDER_BASE_COOLDOWN_MS, 2000, 1),
   };
@@ -221,7 +220,7 @@ export class ProviderKeyPool {
           if (status !== 401 && status !== 403 && !providerRetryable(error)) throw error;
           lastWait = Math.max(readRetryAfter(error) || 0, limits.baseCooldownMs * 2 ** Math.min(attempts - 1, 6) + Math.floor(Math.random() * 250));
           await this.store.transact(this.provider, (state, now) => {
-            if (status === 401) state.disabled = [...new Set([...state.disabled, id(credential.apiKey)])];
+            if (status === 401 || status === 403) state.disabled = [...new Set([...state.disabled, id(credential.apiKey)])];
             else state.cooldowns[bucket] = Math.max(state.cooldowns[bucket] || 0, now + lastWait);
           });
           // Never log provider error bodies (they may echo credentials or source content).
@@ -242,7 +241,7 @@ export function getProviderPool(provider: ProviderPoolName): ProviderKeyPool {
   if (process.env.PROVIDER_STATE_STORE === 'memory' && process.env.NODE_ENV !== 'test') throw new Error('Memory quota store is only permitted in tests');
   const credentials = loadProviderCredentials(provider);
   const limits = loadProviderLimits(provider);
-  const models = JSON.parse(process.env[`${provider === 'google' ? 'GOOGLE' : provider === 'groq-audio' ? 'GROQ_AUDIO' : 'GROQ'}_MODEL_LIMITS`] || '{}');
+  const models = JSON.parse(process.env[`${provider === 'groq-audio' ? 'GROQ_AUDIO' : 'GROQ'}_MODEL_LIMITS`] || '{}');
   for (const config of Object.values(models) as any[]) for (const [name, value] of Object.entries(config)) {
     if (name !== 'quotaGroup' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) throw new Error('Invalid per-model quota profile');
   }
@@ -252,7 +251,7 @@ export function getProviderPool(provider: ProviderPoolName): ProviderKeyPool {
   cachedPools.set(provider, { signature, pool }); return pool;
 }
 export async function getProviderPoolSnapshots(): Promise<ProviderPoolSnapshot[]> {
-  return Promise.all((['google', 'groq', 'groq-audio'] as const).map(async provider => {
+  return Promise.all((['groq', 'groq-audio'] as const).map(async provider => {
     const credentials = loadProviderCredentials(provider);
     if (credentials.length) return getProviderPool(provider).snapshot();
     return { provider, configuredKeys: 0, configuredGroups: 0, availableKeys: 0, coolingKeys: 0, disabledKeys: 0,

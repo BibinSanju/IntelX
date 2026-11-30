@@ -56,8 +56,8 @@ If you'd like to test the repository on your local machine, the process is seaml
 ```bash
 cd backend
 npm install
-# Create a .env file with DATABASE_URL, DIRECT_URL, GOOGLE_API_KEY (or GEMINI_API_KEY), and GROQ_API_KEY
-# Optional model overrides: GEMINI_MODEL=gemini-3.8-flash and GROQ_MODEL=openai/gpt-oss-120b
+# Create a .env file with DATABASE_URL, DIRECT_URL and GROQ_API_KEY
+# Optional model overrides: GROQ_MODEL=openai/gpt-oss-120b and SCREENSHOT_GROQ_MODEL=qwen/qwen3.8-27b
 npx prisma generate
 npx prisma db push
 npm run dev
@@ -103,58 +103,38 @@ All coding-problem scrapers now use one provider-isolated pipeline:
 Source HTML
   -> BeautifulSoup (scripts/styles removed; headings, lists, code and examples become Markdown)
   -> POST /api/ingest (no provider keys leave the backend)
-  -> Google AI Studio / Gemini (structured summary, requirements, inferred hints, tags, search query)
-  -> Groq (formal problem reconstruction, LeetCode matching, solution/test generation and repair)
+  -> Groq (theory/programming routing for `auto` items, formal problem reconstruction, LeetCode matching, solution/test generation and repair)
   -> sandbox verification
   -> faculty staging queue
 ```
 
-`GOOGLE_API_KEY` takes precedence over `GEMINI_API_KEY`; `GOOGLE_AI_STUDIO_API_KEY` is also accepted as a project-specific alias. The Gemini model defaults to `gemini-3.8-flash` and can be changed with `GEMINI_MODEL`. Groq continues to use only `GROQ_API_KEY`, with `GROQ_MODEL` as its optional model override. Keys are read only by the backend and must not be exposed through Vite variables or scraper payloads.
+Groq is the only AI provider. The backend reads `GROQ_CREDENTIALS` (or the legacy `GROQ_API_KEY` / `GROQ_API_KEYS` settings), with `GROQ_MODEL` as the optional text-model override. Keys are read only by the backend and must not be exposed through Vite variables or scraper payloads.
 
-If Gemini is unavailable, the question stops at `FAILED_PREPROCESSING`; it does not silently skip into Groq with unprepared input. A missing or failed Groq stage uses `FAILED_AI`. The Google brief and provider/model metadata are stored in `StagedQuestion.preprocessing` for auditability.
+A missing or failed Groq stage marks the question `FAILED_AI`. Older questions from previous pipeline versions may retain legacy statuses and data in `StagedQuestion.preprocessing`; the current pipeline makes no Google API calls.
 
 ### Rate-limited API key pools
 
 The backend supports multiple authorized credentials without exposing them to Python scrapers or the browser. Store the pools as deployment secrets or environment variables—not in `keys.json` and never in Git:
 
 ```env
-GOOGLE_API_KEYS=["google-key-01","google-key-02"]
-GROQ_API_KEYS=["groq-key-01","groq-key-02"]
+GROQ_CREDENTIALS=[{"apiKey":"groq-key-01","group":"personal-org-01"},{"apiKey":"groq-key-02","group":"personal-org-02"}]
 ```
 
-The singular key variables remain valid. For 20 keys, use `GOOGLE_CREDENTIALS` and `GROQ_CREDENTIALS` JSON arrays with an `apiKey` and actual quota-owner `group` per key. Several keys in one Google project or Groq organization must use the same group. The simpler `*_API_KEYS` arrays are accepted for compatibility, but must not be used when keys share a quota owner because their owners cannot be inferred from key values. Logs expose only counts and short one-way hashes.
+Use one entry for each of your 20 keys. Set `group` to the actual quota owner: use the same group for multiple keys in one Groq organization, and distinct groups for your 20 separate personal organizations. The singular `GROQ_API_KEY` and `GROQ_API_KEYS` variables remain available for compatibility. Duplicate keys are removed. Logs and `/health` expose only key counts and irreversible short hashes, never credential values.
 
-Explicit Google project IDs are used as durable shared quota buckets:
-
-```env
-GOOGLE_QUOTA_SCOPE=per-project
-```
-
-Each project has persistent request/token windows and a `429` cooldown. Keys with the same group share one budget. State is stored in PostgreSQL and shared across backend processes and restarts.
-
-Explicit Groq organization IDs group credentials by the quota owner:
+This deployment expects one personal Groq key from each of 20 independent personal organizations:
 
 ```env
 GROQ_QUOTA_SCOPE=per-organization
 ```
 
-Groq request/input/output token windows persist per organization and model. Per-model Groq fallback models must have their own verified profile in `GROQ_MODEL_LIMITS`; otherwise fallbacks stay disabled. `429` honors `Retry-After` and defers that quota bucket.
+The pool rotates across eligible credentials. A `429` cools the affected organization/model quota group and tries another eligible organization; credentials in the same group share one budget. Groq limits apply at the organization level, so multiple keys from one organization do not create extra quota.
 
-As of September 2026, the Gemini API rejects legacy standard keys; use current Google AI Studio authorization keys. See [Google's key migration guidance](https://ai.google.dev/gemini-api/docs/api-key). A complete non-secret template is available in `backend/.env.example`.
+A complete non-secret template is available in `backend/.env.example`.
 
-The pool round-robins eligible credentials, disables invalid `401` keys, defers throttled/forbidden keys with bounded backoff, and enforces per-account concurrency in PostgreSQL. Token estimates reserve quota before calls; provider-reported token/audio usage replaces the reservation after successful calls. The tokenizer estimate is conservative, not the provider's own count. An oversized request is rejected before it can create an endless retry loop.
+The pool round-robins eligible credentials, disables invalid keys, honors `Retry-After`, applies bounded backoff, and limits concurrency. Usage reservations and cooldowns persist in PostgreSQL and are shared across backend processes and restarts. Token estimates are reconciled with provider-reported usage. Requests that exceed configured budgets are rejected instead of being retried indefinitely.
 
-Google limits vary by project, model, and tier. Verify your active values in the [AI Studio rate-limit page](https://ai.google.dev/gemini-api/docs/rate-limits); edit the `GOOGLE_*` settings or model profiles to match. The sample values below are only conservative defaults:
-
-```env
-GOOGLE_RPM=4
-GOOGLE_TPM=225000
-GOOGLE_RPD=18
-GOOGLE_TPD=0
-GOOGLE_CONCURRENCY=1
-```
-
-Groq limits vary by model and organization. Check the [Groq limits page](https://console.groq.com/docs/rate-limits) and set the environment budgets to your actual model and org values. Sample values are not guaranteed quotas:
+Groq limits vary by model and organization. Check the [Groq rate limits page](https://console.groq.com/docs/rate-limits) and your account's limits in Groq Console. The values below are adjustable local safety budgets, not guaranteed provider quotas:
 
 ```env
 GROQ_RPM=27
@@ -168,13 +148,12 @@ GROQ_AUDIO_RPM=18
 GROQ_AUDIO_RPD=1800
 GROQ_AUDIO_CONCURRENCY=1
 
-GOOGLE_MAX_ATTEMPTS=20
 GROQ_MAX_ATTEMPTS=20
 PROVIDER_MAX_QUEUE_WAIT_MS=120000
 PROVIDER_BASE_COOLDOWN_MS=2000
 ```
 
-A value of `0` disables only that local budget dimension; upstream limits and `429` cooldown handling still apply. In-memory counters are intentionally conservative rolling windows. If the backend is scaled to multiple replicas, replace the in-process limiter with a shared Redis-backed limiter so every replica uses the same quota ledger.
+A value of `0` disables only that local budget dimension; upstream limits and `429` cooldown handling still apply. Quota accounting uses PostgreSQL so multiple backend processes share the same usage ledger.
 
 ```http
 POST /api/ingest
@@ -193,7 +172,7 @@ Content-Type: application/json
 }
 ```
 
-During Groq processing the backend searches LeetCode through `https://leetcode.com/graphql`, preferring the search query prepared by Gemini. A separate model check must identify a candidate with at least 72% confidence before LeetCode evidence is accepted. For an accepted match, the pipeline retrieves official topic tags and hints plus up to three highest-voted per-question solution/discussion posts. Discussion text is truncated, code and links are removed, and the result is treated as untrusted reference material. Failure to reach LeetCode does not block the normal curation pipeline.
+During Groq processing the backend searches LeetCode through `https://leetcode.com/graphql`, using the search query produced during Groq's formal reconstruction. A separate model check must identify a candidate with at least 72% confidence before LeetCode evidence is accepted. For an accepted match, the pipeline retrieves official topic tags and hints plus up to three highest-voted per-question solution/discussion posts. Discussion text is truncated, code and links are removed, and the result is treated as untrusted reference material. Failure to reach LeetCode does not block the normal curation pipeline.
 
 The GraphQL URL and timeout can be overridden with `LEETCODE_GRAPHQL_URL` and `LEETCODE_TIMEOUT_MS`.
 
@@ -201,9 +180,9 @@ The nightly feeder scrapes a rotating, source-balanced theory batch from Intervi
 
 The larger catalog is rotated by day and provider. A normal batch fetches no more than the number of source pages needed for the requested limit (capped at 12 successful pages), rather than crawling every registered page. If a provider host cannot be resolved or connected to, a per-run circuit breaker skips its remaining pages while the other providers continue. Each source failure is isolated, and historical alternative slugs are tried for topics such as networking, React, Angular, web development, mobile development, and QA.
 
-All theory sources use the same BeautifulSoup-to-Markdown and `/api/ingest` path, marked with `source_metadata.content_type=theory`; JavaTPoint interview and quiz records additionally carry `source_metadata.content_kind`. Gemini prepares the evidence brief; Groq produces a reference answer, expected concepts and keywords, and a 100-point rubric. Theory items skip LeetCode matching and Python sandboxing, undergo duplicate detection, enter faculty staging, and export as Moodle essay questions.
+All theory sources use the same BeautifulSoup-to-Markdown and `/api/ingest` path, marked with `source_metadata.content_type=theory`; JavaTPoint interview and quiz records additionally carry `source_metadata.content_kind`. Groq produces a reference answer, expected concepts and keywords, and a 100-point rubric. Theory items skip LeetCode matching and Python sandboxing, undergo duplicate detection, enter faculty staging, and export as Moodle essay questions.
 
-Faculty screenshot ingestion is available at `POST /api/ingest/screenshots`; no frontend control is connected yet. The endpoint requires a faculty JWT in `Authorization: Bearer <token>` and multipart files under the `screenshots` field. A request may contain 1-6 genuine PNG, JPEG, or WebP images, with a 4 MB per-image and 12 MB combined limit. Optional text fields are `notes`, `tags`, `hints`, and `source_url`.
+Faculty screenshot ingestion is available at `POST /api/ingest/screenshots`; no frontend control is connected yet. The endpoint requires a faculty JWT in `Authorization: Bearer <token>` and multipart files under the `screenshots` field. A request may contain 1-3 genuine PNG, JPEG, or WebP images (Groq's vision model accepts at most three per request), with a 4 MB per-image and 8 MB combined limit. Optional text fields are `notes`, `tags`, `hints`, and `source_url`.
 
 ```bash
 curl -X POST http://localhost:3000/api/ingest/screenshots \
@@ -214,7 +193,7 @@ curl -X POST http://localhost:3000/api/ingest/screenshots \
   -F "tags=graphs, shortest path"
 ```
 
-Gemini Vision reads the screenshots in upload order, removes common account-identity and interface text, combines overlapping fragments, and returns an anonymous technical transcript with visible tags and hints. The server hashes the ordered image bytes for duplicate protection, discards the uploaded image bytes after extraction, stores only the transcript and non-identifying audit metadata, and queues the existing Gemini brief -> Groq curation -> programming/theory branch -> deduplication -> faculty staging process.
+Groq's vision model (`SCREENSHOT_GROQ_MODEL`, default `qwen/qwen3.8-27b`) reads the screenshots in upload order, removes common account-identity and interface text, combines overlapping fragments, and returns an anonymous technical transcript with visible tags and hints. The server hashes the ordered image bytes for duplicate protection, discards the uploaded image bytes after extraction, stores only the transcript and non-identifying audit metadata, and queues the existing Groq curation -> programming/theory branch -> deduplication -> faculty staging process.
 
 Faculty can also submit a free-form text recollection through `POST /api/ingest/text`; the frontend control is intentionally not connected yet. This JSON endpoint requires a faculty JWT and accepts `description` (required), plus optional `title`, `notes`, `tags`, `hints`, `content_type` (`auto`, `programming`, or `theory`), `source_url`, `external_id`, `company`, and `interview_round`.
 
@@ -233,8 +212,8 @@ curl -X POST http://localhost:3000/api/ingest/text \
   }'
 ```
 
-The server normalizes the description, creates a stable `faculty-text:` fingerprint for exact duplicate protection, records the submitting faculty ID and non-sensitive context, and queues the same Gemini brief -> Groq -> programming/theory -> semantic deduplication -> staging pipeline used by every other source.
+The server normalizes the description, creates a stable `faculty-text:` fingerprint for exact duplicate protection, records the submitting faculty ID and non-sensitive context, and queues the same Groq -> programming/theory -> semantic deduplication -> staging pipeline used by every other source.
 
-The scraper machine credential is `SCRAPER_API_TOKEN` in the repository-root `.env` (also available to local Python through `backend/.env`). Set the same secret in the GitHub Actions secret named `SCRAPER_API_TOKEN`. The backend's `/api/ingest` accepts this only in `X-Scraper-Token`; the token cannot authorize faculty or student routes. Scrapers use HTTPS for remote APIs, disable redirects so credentials cannot leak, retry temporary gateway failures, attach a stable idempotency ID, and fail the batch visibly on authentication or delivery errors.
+The scraper machine credential is `SCRAPER_API_TOKEN` in the repository-root `.env` (also available to local Python through `backend/.env`). Set the same value as the GitHub Actions secret named `SCRAPER_API_TOKEN`. The backend accepts it only in `X-Scraper-Token`; it cannot authorize faculty or student routes. Scrapers disable redirects to prevent credential leaks, retry temporary gateway failures, attach stable idempotency IDs, and fail a batch visibly on authentication or delivery errors.
 
-Pipeline jobs and provider quota ledgers are persisted in PostgreSQL. A background worker reclaims jobs after restart, applies bounded delayed retries when provider budgets cool down, and caches completed Gemini/Groq calls per question so a retry resumes without repeating successful model work. Run coding and theory ingestion with `python scraper/nightly_feeder.py 10 8`, where the limits are LeetCode and total theory items respectively. Run only theory ingestion with `python scraper/theory_scraper.py 8`.
+The persistent worker recovers queued jobs after restarts, defers jobs while all eligible Groq quota groups cool down, and caches completed Groq calls per question so retries do not repeat successful model work. Run coding and theory ingestion with `python scraper/nightly_feeder.py 10 8`, where the limits are LeetCode and total theory items. Run only theory ingestion with `python scraper/theory_scraper.py 8`.
