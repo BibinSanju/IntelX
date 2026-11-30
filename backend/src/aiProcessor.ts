@@ -258,6 +258,59 @@ Output ONLY JSON:
   console.log(`[Pipeline] Theory question ${stagedQuestion.id} is ready for faculty review.`);
 }
 
+class ExecutorUnavailableError extends Error {}
+
+const EXECUTOR_REQUEST_TIMEOUT_MS = 90_000;
+// Render free instances sleep when idle and need ~20-60s to wake, so retry for about a minute.
+const EXECUTOR_WAKE_RETRY_DELAYS_MS = [15_000, 20_000, 25_000];
+
+/**
+ * POST /validate to the executor. Retries while the executor is asleep or restarting.
+ * Throws ExecutorUnavailableError if it cannot be reached or rejects the request, so the
+ * caller never treats unverified test cases as verified.
+ */
+async function validateOnSandbox(code: string, testCases: Array<{ input: any; expectedOutput: any }>): Promise<any> {
+  let lastProblem = 'unknown error';
+  for (let attempt = 0; attempt <= EXECUTOR_WAKE_RETRY_DELAYS_MS.length; attempt++) {
+    if (attempt > 0) {
+      const delay = EXECUTOR_WAKE_RETRY_DELAYS_MS[attempt - 1];
+      console.warn(`[Pipeline] Executor unavailable (${lastProblem}); retrying in ${delay / 1000}s (attempt ${attempt + 1})...`);
+      await new Promise(resolve => setTimeout(resolve, delay));
+    }
+    let res: Response;
+    try {
+      res = await fetch(`${EXECUTOR_URL}/validate`, {
+        method: 'POST',
+        headers: executorHeaders(),
+        body: JSON.stringify({ language: 'python', code, testCases }),
+        signal: AbortSignal.timeout(EXECUTOR_REQUEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      lastProblem = error instanceof Error ? `${error.name}: ${error.message}` : 'network error';
+      continue; // asleep, restarting, or timed out
+    }
+    if (res.status === 401) {
+      throw new ExecutorUnavailableError('executor rejected EXECUTOR_TOKEN (401)');
+    }
+    const body = await res.text();
+    let data: any;
+    try {
+      data = JSON.parse(body);
+    } catch {
+      // Render serves HTML while a service is waking/deploying; an HTML 404 means a wrong EXECUTOR_URL path.
+      lastProblem = `HTTP ${res.status} non-JSON response`;
+      if (res.status === 404) throw new ExecutorUnavailableError(`executor returned HTML 404; check EXECUTOR_URL (${EXECUTOR_URL})`);
+      continue;
+    }
+    if ([502, 503, 504].includes(res.status)) {
+      lastProblem = `HTTP ${res.status}`;
+      continue; // 502/503/504 from Render while waking
+    }
+    return data;
+  }
+  throw new ExecutorUnavailableError(lastProblem);
+}
+
 export async function processQuestionInBackground(stagedQuestionId: string) {
   try {
     const stagedQuestion = await prisma.stagedQuestion.findUnique({
@@ -702,25 +755,23 @@ Output ONLY JSON:
     }).catch(() => {});
 
     let validationPassed = false;
+    let executorUnavailable: string | null = null;
     let retryCount = 0;
     const maxRetries = 2;
 
     while (retryCount <= maxRetries) {
+      let valData: any;
       try {
-        const valRes = await fetch(`${EXECUTOR_URL}/validate`, {
-          method: 'POST',
-          headers: executorHeaders(),
-          body: JSON.stringify({
-            language: 'python',
-            code: solutionCode,
-            testCases: testCases.map(tc => ({
-              input: tc.input,
-              expectedOutput: tc.expectedOutput
-            }))
-          })
-        });
-
-        const valData = await valRes.json();
+        valData = await validateOnSandbox(
+          solutionCode,
+          testCases.map(tc => ({ input: tc.input, expectedOutput: tc.expectedOutput })),
+        );
+      } catch (sandboxConnError) {
+        // Never promote unverified test cases: leave the question for faculty to re-run.
+        executorUnavailable = sandboxConnError instanceof Error ? sandboxConnError.message : String(sandboxConnError);
+        console.error(`[Pipeline] Executor unavailable for ${stagedQuestionId}; test cases NOT verified: ${executorUnavailable}`);
+        break;
+      }
 
         // Check for security violations from executor
         if (valData.stage === 'security') {
@@ -786,15 +837,6 @@ Output ONLY JSON with the fixed "solutionCode" and "testCases" array.`;
           if (healed.solutionCode) solutionCode = healed.solutionCode;
           if (healed.testCases && healed.testCases.length > 0) testCases = healed.testCases;
         }
-      } catch (sandboxConnError) {
-        console.warn(`[Pipeline] Sandbox connection error on attempt ${retryCount}:`, sandboxConnError);
-        // Resilient fallback: If standalone executor service is offline, promote synthesized question to STAGED
-        if (testCases.length > 0 && solutionCode) {
-          console.log(`[Pipeline] Executor service offline; promoting ${stagedQuestionId} to STAGED with synthesized test cases.`);
-          validationPassed = true;
-        }
-        break;
-      }
     }
 
     // =========================================================================
@@ -813,7 +855,11 @@ Output ONLY JSON with the fixed "solutionCode" and "testCases" array.`;
         solutionCode: solutionCode,
         solutionLang: 'python',
         testCases: testCases,
-        sandboxVerdict: validationPassed ? `${testCases.length}/10 Verified & Ready` : 'Validation Failed',
+        sandboxVerdict: validationPassed
+          ? `${testCases.length}/10 Verified & Ready`
+          : executorUnavailable
+            ? `Executor unreachable — test cases were NOT verified (${executorUnavailable.slice(0, 200)})`
+            : 'Validation Failed',
         status: finalStatus
       }
     });

@@ -151,7 +151,13 @@ export default function Staging() {
       await axios.delete(`${API_BASE}/api/staged/${id}`);
       setQuestions(q => q.filter(x => x.id !== id));
       if (inspectingQuestion?.id === id) setInspectingQuestion(null);
-    } catch (err) {
+    } catch (err: any) {
+      if (err?.response?.status === 404) {
+        // Already discarded elsewhere; just drop the stale card.
+        setQuestions(q => q.filter(x => x.id !== id));
+        if (inspectingQuestion?.id === id) setInspectingQuestion(null);
+        return;
+      }
       alert('Failed to discard question');
     }
   };
