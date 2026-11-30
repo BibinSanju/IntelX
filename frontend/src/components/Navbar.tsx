@@ -11,7 +11,8 @@ import {
   LogOut, 
   Bell,
   GraduationCap,
-  ShieldCheck
+  ShieldCheck,
+  FilePlus2,
 } from 'lucide-react';
 import './Navbar.css';
 
@@ -53,6 +54,11 @@ export default function Navbar() {
         <div className="siet-nav-links">
           {isAuthenticated && userRole === 'FACULTY' && (
             <>
+              <Link to="/faculty/submit" className={`siet-nav-pill ${isActive('/faculty/submit') ? 'active' : ''}`}>
+                <FilePlus2 size={16} />
+                <span>Submit Evidence</span>
+              </Link>
+
               <Link to="/staging" className={`siet-nav-pill ${isActive('/staging') ? 'active' : ''}`}>
                 <Layers size={16} />
                 <span>Faculty Staging</span>
@@ -78,6 +84,12 @@ export default function Navbar() {
 
         {/* Right Section / User & Utilities */}
         <div className="siet-nav-right">
+          {isAuthenticated && userRole === 'FACULTY' && (
+            <Link to="/faculty/submit" className="siet-mobile-submit-link">
+              <FilePlus2 size={16} />
+              <span>Submit</span>
+            </Link>
+          )}
           <button className="siet-icon-btn" title="Notifications" aria-label="Notifications">
             <Bell size={18} />
           </button>

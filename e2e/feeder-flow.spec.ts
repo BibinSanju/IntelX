@@ -28,6 +28,61 @@ test.describe('End-to-End Question Curation, Sandbox & Moodle XML Pipeline', () 
   // flags as DUPLICATE_FOUND, hiding the first attempt's real failure. Fail once, clearly.
   test.describe.configure({ retries: 0 });
 
+  test('faculty can submit a text description from the evidence intake page', async ({ page, baseURL }) => {
+    const frontendUrl = baseURL || 'http://localhost:5173';
+    await page.route('**/api/ingest/text', route => route.fulfill({
+      status: 202,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, questionId: 'faculty-text-e2e', status: 'PENDING_AI' }),
+    }));
+    await useSession(page, frontendUrl, {
+      token: 'faculty-e2e-token',
+      user: { id: 'faculty-e2e', username: 'Faculty E2E', role: 'FACULTY' },
+    });
+    await page.goto(`${frontendUrl}/faculty/submit`);
+    await page.getByLabel(/Description/).fill('The interviewer asked for the shortest path through a graph with non-negative edge weights.');
+    await page.getByLabel(/Topic tags/).fill('graphs, shortest path');
+    await page.getByLabel(/Hints/).fill('Use Dijkstra\nTrack visited nodes');
+    await page.getByRole('button', { name: /Submit for curation/ }).click();
+    await expect(page.getByRole('heading', { name: /Question queued for review/ })).toBeVisible();
+    await expect(page.getByText('faculty-text-e2e')).toBeVisible();
+  });
+
+  test('faculty can upload screenshots with tags and hints', async ({ page, baseURL }) => {
+    const frontendUrl = baseURL || 'http://localhost:5173';
+    let observedAuth = '';
+    let observedPayload = '';
+    await page.route('**/api/ingest/screenshots', async route => {
+      observedAuth = route.request().headers().authorization || '';
+      observedPayload = route.request().postData() || '';
+      await route.fulfill({
+        status: 202,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true, questionId: 'faculty-image-e2e', status: 'PENDING_AI' }),
+      });
+    });
+    await useSession(page, frontendUrl, {
+      token: 'faculty-e2e-token',
+      user: { id: 'faculty-e2e', username: 'Faculty E2E', role: 'FACULTY' },
+    });
+    await page.goto(`${frontendUrl}/faculty/submit`);
+    await page.getByRole('tab', { name: /Screenshots/ }).click();
+    await page.getByLabel(/Question title/).fill('Shortest path screenshot');
+    await page.getByLabel(/Topic tags/).fill('graphs, shortest path');
+    await page.getByLabel(/Hints/).fill('Non-negative weights');
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'question.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 1]),
+    });
+    await page.getByRole('button', { name: /Submit for curation/ }).click();
+    await expect(page.getByRole('heading', { name: /Question queued for review/ })).toBeVisible();
+    expect(observedAuth).toBe('Bearer faculty-e2e-token');
+    expect(observedPayload).toContain('screenshots');
+    expect(observedPayload).toContain('graphs, shortest path');
+    expect(observedPayload).toContain('Non-negative weights');
+  });
+
   test('should ingest prompt, verify 10/10 in sandbox, stage in UI, and export Moodle XML', async ({ page, request, baseURL }) => {
     const apiUrl = process.env.VITE_API_BASE || 'http://localhost:3000';
     const frontendUrl = baseURL || 'http://localhost:5173';

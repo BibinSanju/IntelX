@@ -11,6 +11,7 @@ import SubmitPrompt from './pages/SubmitPrompt';
 import Profile from './pages/Profile';
 import Export from './pages/Export';
 import Staging from './pages/Staging';
+import FacultyIngest from './pages/FacultyIngest';
 import ProtectedRoute from './components/ProtectedRoute';
 import { useAuthStore } from './store/useAuthStore';
 
@@ -44,6 +45,14 @@ function App() {
             />
 
             {/* Faculty-Only Portal Routes */}
+            <Route
+              path="/faculty/submit"
+              element={
+                <ProtectedRoute allowedRole="FACULTY">
+                  <FacultyIngest />
+                </ProtectedRoute>
+              }
+            />
             <Route 
               path="/staging" 
               element={

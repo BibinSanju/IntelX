@@ -11,16 +11,73 @@ import argparse
 import hashlib
 import os
 import re
+import time
 from dataclasses import dataclass
 from datetime import date
 from typing import Dict, List, Sequence
-from urllib.parse import urlparse
+from urllib.parse import urldefrag, urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup, Tag
 from dotenv import load_dotenv
 
 from content_normalizer import html_to_markdown
+
+
+RELATED_PAGE_MARKER = re.compile(
+    r"(?:interview|questions?|mcq|quiz|practice|examples?|tutorials?|exercises?|problems?)", re.I
+)
+HINT_LABEL = re.compile(r"^(?:hint|hints|tip|tips)(?:\s*\d+)?\s*[:\-]?\s*", re.I)
+
+
+def _topic_path_terms(category: str) -> set[str]:
+    normalized = re.sub(r"[^a-z0-9]+", "-", category.lower()).strip("-")
+    aliases = {
+        "dbms": {"dbms", "database"},
+        "operating-systems": {"operating-system", "operating-systems", "os"},
+        "cloud-computing": {"cloud-computing", "cloud"},
+        "cyber-security": {"cyber-security", "cybersecurity"},
+        "machine-learning": {"machine-learning", "ml"},
+        "artificial-intelligence": {"artificial-intelligence", "ai"},
+        "data-science": {"data-science"},
+        "web-development": {"web-development", "web-developer"},
+        "android-and-mobile-development": {"android", "mobile-app"},
+        "software-testing": {"software-testing", "qa-testing"},
+    }
+    terms = aliases.get(normalized, {normalized})
+    return {term for term in terms if len(term) >= 2}
+
+
+def _extract_tags_and_hints(markup: str) -> tuple[list[str], list[str]]:
+    soup = BeautifulSoup(markup or "", "html.parser")
+    tags: list[str] = []
+    hints: list[str] = []
+
+    for meta in soup.find_all("meta"):
+        key = " ".join(str(meta.get(name, "")) for name in ("name", "property", "itemprop")).lower()
+        if "keyword" in key or "article:tag" in key:
+            value = str(meta.get("content", ""))
+            tags.extend(value.split(","))
+
+    for node in soup.find_all(True):
+        classes = node.get("class", [])
+        if isinstance(classes, str):
+            classes = classes.split()
+        marker = " ".join([str(node.get("id", "")), *[str(value) for value in classes]]).lower()
+        text = node.get_text(" ", strip=True)
+        if not text:
+            continue
+        if "hint" in marker or re.search(r"\b(?:hint|tip)\s*[:\-]", text, re.I):
+            cleaned = HINT_LABEL.sub("", text).strip()
+            if cleaned and len(cleaned) <= 600:
+                hints.append(cleaned)
+        if node.name in {"a", "span", "li"} and any(word in marker for word in ("tag", "topic", "category")):
+            if len(text) <= 80:
+                tags.append(text)
+
+    clean_tags = list(dict.fromkeys(" ".join(value.split()) for value in tags if value.strip()))[:13]
+    clean_hints = list(dict.fromkeys(" ".join(value.split()) for value in hints if value.strip()))[:12]
+    return clean_tags, clean_hints
 
 
 class BaseScraper:
@@ -43,17 +100,63 @@ class BaseScraper:
     def parse(self, html: str, url: str) -> List[Dict]:
         raise NotImplementedError
 
-    def scrape(self, url: str, unavailable_hosts: set[str] | None = None) -> List[Dict]:
+    def discover_related_urls(self, html: str, page_url: str, limit: int = 2) -> list[str]:
+        if limit <= 0:
+            return []
+        page = urlparse(page_url)
+        topic_terms = _topic_path_terms(self.category)
+        candidates: list[str] = []
+        seen = {page.path.lower().rstrip("/")}
+        soup = BeautifulSoup(html, "html.parser")
+        for anchor in soup.find_all("a", href=True):
+            href = str(anchor.get("href", "")).strip()
+            if not href or href.startswith(("#", "mailto:", "javascript:")):
+                continue
+            absolute, _fragment = urldefrag(urljoin(page_url, href))
+            parsed = urlparse(absolute)
+            if parsed.scheme != "https" or parsed.netloc.lower() != page.netloc.lower() or parsed.query:
+                continue
+            path = parsed.path.lower().rstrip("/")
+            if path in seen or not RELATED_PAGE_MARKER.search(path):
+                continue
+            if not any(term in path for term in topic_terms):
+                continue
+            seen.add(path)
+            candidates.append(absolute)
+            if len(candidates) >= limit:
+                break
+        return candidates
+
+    def scrape(
+        self,
+        url: str,
+        unavailable_hosts: set[str] | None = None,
+        related_limit: int = 0,
+    ) -> List[Dict]:
         host = urlparse(url).netloc.lower()
         if unavailable_hosts is not None and host in unavailable_hosts:
             return []
         print(f"Scraping {url} via {self.source_name}...")
         try:
-            return self.parse(self.fetch_page(url), url)
+            html = self.fetch_page(url)
+            results = self.parse(html, url)
+            for related_url in self.discover_related_urls(html, url, related_limit):
+                time.sleep(0.5)
+                results.extend(self.scrape(related_url, unavailable_hosts))
+            unique: dict[str, Dict] = {}
+            for result in results:
+                title_key = f"{result['source']}|{result['title'].casefold()}"
+                unique.setdefault(title_key, result)
+            return list(unique.values())
         except requests.ConnectionError as exc:
             if unavailable_hosts is not None:
                 unavailable_hosts.add(host)
             print(f"Failed to connect to {host}; remaining pages on this host will be skipped: {exc}")
+            return []
+        except requests.HTTPError as exc:
+            if unavailable_hosts is not None and exc.response is not None and exc.response.status_code in {403, 429}:
+                unavailable_hosts.add(host)
+            print(f"Failed to fetch {url}: HTTP {exc.response.status_code if exc.response is not None else 'error'}")
             return []
         except requests.RequestException as exc:
             print(f"Failed to fetch {url}: {exc}")
@@ -64,7 +167,15 @@ class BaseScraper:
         answer = html_to_markdown(answer_html)
         if not question or not answer:
             return None
-        fingerprint = hashlib.sha256(f"{url}|{question}".encode("utf-8")).hexdigest()[:20]
+        stable_url = url
+        if self.source_name == "JavaTPoint" and urlparse(url).hostname in {"tpointtech.com", "www.tpointtech.com"}:
+            stable_url = url.replace("www.tpointtech.com", "www.javatpoint.com").replace(
+                "tpointtech.com", "www.javatpoint.com"
+            )
+        if self.source_name == "GeeksforGeeks" and "/interview-experiences/cloud-computing-interview-questions" in url:
+            stable_url = "https://www.geeksforgeeks.org/cloud-computing-interview-questions/"
+        fingerprint = hashlib.sha256(f"{stable_url}|{question}".encode("utf-8")).hexdigest()[:20]
+        source_tags, source_hints = _extract_tags_and_hints(answer_html)
         return {
             "title": question[:200],
             "raw_text": (
@@ -75,14 +186,16 @@ class BaseScraper:
             "source": self.source_name,
             "source_url": url,
             "external_id": f"theory:{fingerprint}",
-            "tags": [self.category, "Theory"],
-            "hints": [],
+            "tags": list(dict.fromkeys([self.category, "Theory", *source_tags]))[:15],
+            "hints": source_hints,
             "source_metadata": {
                 "provider": self.source_name.lower().replace(" ", "-"),
                 "category": self.category,
                 "content_type": "theory",
                 "content_kind": self.content_kind,
                 "original_title": question[:500],
+                "source_tags": source_tags,
+                "source_hints": source_hints,
             },
         }
 
@@ -223,7 +336,7 @@ class TheorySource:
         for url in self.urls:
             if urlparse(url).netloc.lower() in unavailable_hosts:
                 continue
-            batch = self.scraper.scrape(url, unavailable_hosts)
+            batch = self.scraper.scrape(url, unavailable_hosts, related_limit=2)
             if batch:
                 return batch
         return []

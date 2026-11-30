@@ -44,6 +44,35 @@ class TheoryScraperTests(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertIn("Elasticity adjusts resources", items[0]["raw_text"])
 
+    def test_item_keeps_visible_source_tags_and_hints(self):
+        html = """
+        <div class="topic-tags"><a class="tag">Graph Theory</a></div>
+        <div class="hint"><strong>Hint:</strong> Track visited nodes.</div>
+        <p>Use a queue for breadth-first traversal.</p>
+        """
+        item = JavaTPointScraper("Computer Networks").item(
+            "What is a spanning tree?", html, "https://www.tpointtech.com/networking-interview-questions"
+        )
+        self.assertIn("Graph Theory", item["tags"])
+        self.assertEqual(item["hints"], ["Track visited nodes."])
+        self.assertEqual(item["source_metadata"]["source_tags"], ["Graph Theory"])
+
+    def test_related_page_discovery_is_same_host_topic_scoped_and_bounded(self):
+        scraper = JavaTPointScraper("DBMS")
+        html = """
+        <a href="/dbms-mcq">DBMS quiz</a>
+        <a href="/dbms-examples">DBMS examples</a>
+        <a href="/operating-system-mcq">OS quiz</a>
+        <a href="https://other.example/dbms-mcq">External page</a>
+        """
+        found = scraper.discover_related_urls(
+            html, "https://www.tpointtech.com/dbms-interview-questions", limit=2
+        )
+        self.assertEqual(found, [
+            "https://www.tpointtech.com/dbms-mcq",
+            "https://www.tpointtech.com/dbms-examples",
+        ])
+
     def test_javatpoint_mcq_parser_retains_options_and_answer(self):
         html = """
         <main>

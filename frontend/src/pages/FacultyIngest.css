@@ -1,0 +1,344 @@
+.faculty-ingest-page {
+  min-height: calc(100vh - 68px);
+  padding: 36px 20px 64px;
+  background: #f6f8fb;
+}
+
+.faculty-ingest-heading {
+  max-width: 780px;
+  margin: 0 auto 22px;
+  text-align: center;
+}
+
+.faculty-ingest-eyebrow {
+  color: #16804b;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+}
+
+.faculty-ingest-heading h1 {
+  margin: 8px 0 6px;
+  color: #0f172a;
+  font-size: clamp(1.7rem, 4vw, 2.2rem);
+  font-weight: 800;
+}
+
+.faculty-ingest-heading p {
+  margin: 0 auto;
+  color: #64748b;
+  line-height: 1.6;
+}
+
+.faculty-ingest-card {
+  max-width: 780px;
+  margin: 0 auto;
+  padding: 26px;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.05);
+}
+
+.faculty-ingest-tabs {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #e9edf3;
+}
+
+.faculty-ingest-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 0 14px;
+  border: 1px solid #dbe3eb;
+  border-radius: 10px;
+  background: #fff;
+  color: #475569;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.faculty-ingest-tabs button.active {
+  border-color: #16804b;
+  background: #edf8f1;
+  color: #11683d;
+}
+
+.faculty-ingest-form {
+  display: flex;
+  flex-direction: column;
+  gap: 17px;
+  padding-top: 20px;
+}
+
+.faculty-ingest-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #334155;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.faculty-ingest-form label > span {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.faculty-ingest-form label small {
+  color: #94a3b8;
+  font-size: 0.74rem;
+  font-weight: 500;
+}
+
+.faculty-ingest-form label strong {
+  color: #dc2626;
+}
+
+.faculty-ingest-form input,
+.faculty-ingest-form textarea {
+  width: 100%;
+  border: 1px solid #dbe3eb;
+  border-radius: 10px;
+  background: #fbfcfe;
+  color: #172033;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 400;
+  outline: none;
+  padding: 11px 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.faculty-ingest-form input {
+  min-height: 44px;
+}
+
+.faculty-ingest-form textarea {
+  min-height: 88px;
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.faculty-ingest-form input:focus,
+.faculty-ingest-form textarea:focus {
+  border-color: #16804b;
+  box-shadow: 0 0 0 3px rgba(22, 128, 75, 0.12);
+}
+
+.faculty-ingest-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.faculty-ingest-count {
+  align-self: flex-end;
+  color: #94a3b8;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.faculty-ingest-upload > input[type='file'] {
+  display: none;
+}
+
+.faculty-ingest-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 150px;
+  border: 1.5px dashed #9eb9a9;
+  border-radius: 13px;
+  background: #f7fbf8;
+  color: #16804b;
+  cursor: pointer;
+  text-align: center;
+}
+
+.faculty-ingest-dropzone strong {
+  color: #1e293b;
+  font-size: 0.95rem;
+}
+
+.faculty-ingest-dropzone span {
+  color: #64748b;
+  font-size: 0.8rem;
+}
+
+.faculty-ingest-dropzone:focus-visible {
+  outline: 3px solid rgba(22, 128, 75, 0.25);
+  outline-offset: 2px;
+}
+
+.faculty-ingest-file-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.faculty-ingest-file-list li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid #e2e8f0;
+  border-radius: 9px;
+  color: #16804b;
+}
+
+.faculty-ingest-file-list li span {
+  overflow: hidden;
+  color: #334155;
+  font-size: 0.84rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.faculty-ingest-file-list li small {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: #94a3b8;
+}
+
+.faculty-ingest-privacy {
+  display: block;
+  margin-top: 9px;
+  color: #64748b;
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.faculty-ingest-primary,
+.faculty-ingest-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 750;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.faculty-ingest-primary {
+  background: #16804b;
+  color: #fff;
+}
+
+.faculty-ingest-primary:hover:not(:disabled) {
+  background: #11683d;
+}
+
+.faculty-ingest-primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.faculty-ingest-secondary {
+  border: 1px solid #dbe3eb;
+  background: #fff;
+  color: #334155;
+}
+
+.faculty-ingest-submit {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.faculty-ingest-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 16px;
+  padding: 11px 13px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 0.87rem;
+}
+
+.faculty-ingest-error svg {
+  flex-shrink: 0;
+}
+
+.faculty-ingest-success {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 44px 26px;
+  color: #16804b;
+  text-align: center;
+}
+
+.faculty-ingest-success h1 {
+  margin: 14px 0 4px;
+  color: #0f172a;
+}
+
+.faculty-ingest-success p {
+  margin: 4px 0;
+  color: #64748b;
+}
+
+.faculty-ingest-success .faculty-ingest-id {
+  margin: 14px 0 22px;
+  font-size: 0.88rem;
+}
+
+.faculty-ingest-success-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+.faculty-ingest-spin {
+  animation: faculty-ingest-spin 0.9s linear infinite;
+}
+
+@keyframes faculty-ingest-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 600px) {
+  .faculty-ingest-page {
+    padding: 24px 13px 42px;
+  }
+
+  .faculty-ingest-card {
+    padding: 17px;
+  }
+
+  .faculty-ingest-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .faculty-ingest-tabs button {
+    flex: 1;
+    padding: 0 8px;
+    font-size: 0.82rem;
+  }
+
+  .faculty-ingest-submit {
+    width: 100%;
+  }
+}

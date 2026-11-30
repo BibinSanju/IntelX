@@ -233,13 +233,24 @@ app.post('/api/ingest/screenshots', async (c) => {
     const facultyNotes = typeof form.get('notes') === 'string'
       ? String(form.get('notes')).replace(/[\u0000-\u001F]+/g, ' ').trim().slice(0, 2_000)
       : ''
+    const submittedTitle = typeof form.get('title') === 'string'
+      ? String(form.get('title')).replace(/[\u0000-\u001F]+/g, ' ').trim().slice(0, 300)
+      : ''
+    const company = typeof form.get('company') === 'string'
+      ? String(form.get('company')).replace(/[\u0000-\u001F]+/g, ' ').trim().slice(0, 150)
+      : ''
+    const interviewRound = typeof form.get('interview_round') === 'string'
+      ? String(form.get('interview_round')).replace(/[\u0000-\u001F]+/g, ' ').trim().slice(0, 150)
+      : ''
     const sourceUrl = typeof form.get('source_url') === 'string'
       ? String(form.get('source_url')).trim().slice(0, 2_000) || null
       : null
     const rawText = [
-      `# Screenshot evidence (${vision.extraction.detectedPlatform || 'unknown platform'})`,
+      `# ${submittedTitle || `Screenshot evidence (${vision.extraction.detectedPlatform || 'unknown platform'})`}`,
       vision.extraction.transcript,
       facultyNotes ? `## Faculty notes\n${facultyNotes}` : '',
+      company ? `## Company context\n${company}` : '',
+      interviewRound ? `## Interview round\n${interviewRound}` : '',
     ].filter(Boolean).join('\n\n').slice(0, 50_000)
 
     const stagedQuestion = await prisma.stagedQuestion.create({
@@ -255,6 +266,9 @@ app.post('/api/ingest/screenshots', async (c) => {
           provider: 'faculty-screenshot',
           content_type: 'auto',
           detected_platform: vision.extraction.detectedPlatform,
+          submitted_title: submittedTitle || null,
+          company: company || null,
+          interview_round: interviewRound || null,
           screenshot_count: screenshots.length,
           screenshot_bytes: totalBytes,
           screenshots_retained: false,

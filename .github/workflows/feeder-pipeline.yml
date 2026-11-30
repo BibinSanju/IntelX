@@ -95,6 +95,9 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: 📦 Install Scraper Dependencies
+        run: python -m pip install -r scraper/requirements.txt
+
       - name: 📦 Install Backend & Executor Dependencies
         run: |
           cd backend && npm ci --ignore-scripts || npm install
@@ -114,6 +117,9 @@ jobs:
         run: |
           cd backend
           npx tsx src/providerKeyPool.test.ts
+
+      - name: 🕸️ Execute Scraper and Feeder Tests
+        run: python -m unittest discover -s scraper -p 'test_*.py' -v
 
       - name: 🐳 Execute Sandbox Isolation & Timeout Enforcement Suite
         run: |
@@ -320,8 +326,9 @@ jobs:
           echo "| **Quality Gate (Typecheck & Build)** | ✅ Passed | Frontend SPA & Backend API compiled with zero errors |" >> $GITHUB_STEP_SUMMARY
           echo "| **Moodle CodeRunner XML Builder** | ✅ Passed | CDATA escaping, question category hierarchy verified |" >> $GITHUB_STEP_SUMMARY
           echo "| **384-d Embedding & Dedup** | ✅ Passed | Cosine similarity bounds and duplicate detection verified |" >> $GITHUB_STEP_SUMMARY
+          echo "| **Scraper Source Parsers** | ✅ Passed | Bounded source discovery, Markdown normalization, tags, hints, and authenticated feeder tests |" >> $GITHUB_STEP_SUMMARY
           echo "| **Sandbox Execution & Security** | ✅ Passed | 2.0s infinite loop timeout & memory isolation enforced |" >> $GITHUB_STEP_SUMMARY
-          echo "| **E2E Feeder Pipeline** | ${{ job.status == 'success' && '✅ Passed' || '❌ Failed' }} | End-to-end ingestion, 10/10 sandbox check, and Staging UI |" >> $GITHUB_STEP_SUMMARY
+          echo "| **E2E Feeder Pipeline** | ${{ job.status == 'success' && '✅ Passed' || '❌ Failed' }} | Faculty text/screenshots UI, ingestion, 10/10 sandbox check, staging, and Moodle XML |" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "> Run ID: \`${{ github.run_id }}\` | Commit: \`${{ github.sha }}\` | Branch: \`${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
 

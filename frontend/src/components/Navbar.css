@@ -80,6 +80,10 @@
   gap: 8px;
 }
 
+.siet-mobile-submit-link {
+  display: none;
+}
+
 .siet-nav-pill {
   display: flex;
   align-items: center;
@@ -278,5 +282,18 @@
 @media (max-width: 900px) {
   .siet-nav-links {
     display: none;
+  }
+
+  .siet-mobile-submit-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 10px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 9px;
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-decoration: none;
   }
 }
