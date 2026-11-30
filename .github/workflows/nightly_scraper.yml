@@ -48,12 +48,16 @@ jobs:
             echo "::error::FEEDER_API_URL secret is required because scraper ingestion must start the backend processing worker."
             exit 1
           fi
+          if [ -z "$SCRAPER_API_TOKEN" ]; then
+            echo "::error::SCRAPER_API_TOKEN (or INGEST_TOKEN) secret is required for authenticated scraper submissions."
+            exit 1
+          fi
           LIMIT="${{ inputs.question_limit || '10' }}"
           THEORY_LIMIT="${{ inputs.theory_limit || '8' }}"
           python nightly_feeder.py "$LIMIT" "$THEORY_LIMIT"
         env:
           FEEDER_API_URL: ${{ secrets.FEEDER_API_URL }}
-          SCRAPER_API_TOKEN: ${{ secrets.SCRAPER_API_TOKEN }}
+          SCRAPER_API_TOKEN: ${{ secrets.SCRAPER_API_TOKEN || secrets.INGEST_TOKEN }}
 
       - name: 📊 Log Completion
         run: echo "✅ Nightly scraper completed and queued accepted questions for backend processing."

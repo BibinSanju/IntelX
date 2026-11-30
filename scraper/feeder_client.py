@@ -16,9 +16,12 @@ load_dotenv(ROOT / 'backend' / '.env')
 
 
 def submit_payload(api_base: str, payload: dict) -> requests.Response:
-    token = os.getenv('SCRAPER_API_TOKEN', '').strip()
+    scraper_token = os.getenv('SCRAPER_API_TOKEN', '').strip()
+    ingest_token = os.getenv('INGEST_TOKEN', '').strip()
+    token = scraper_token or ingest_token
     if len(token) < 32:
-        raise ValueError('Set SCRAPER_API_TOKEN (at least 32 characters) to match the backend ingestion token.')
+        raise ValueError('Set SCRAPER_API_TOKEN or INGEST_TOKEN (at least 32 characters) to match the backend ingestion token.')
+    token_header = 'X-Scraper-Token' if scraper_token else 'X-Ingest-Token'
     parsed = urlparse(api_base)
     if parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError('FEEDER_API_URL must be a valid HTTP(S) backend URL without credentials.')
@@ -35,4 +38,4 @@ def submit_payload(api_base: str, payload: dict) -> requests.Response:
         session.mount('https://', HTTPAdapter(max_retries=retries))
         # Never forward the machine credential to a redirect target.
         return session.post(api_base.rstrip('/') + '/api/ingest', json=data,
-                            headers={'X-Scraper-Token': token}, timeout=(5, 30), allow_redirects=False)
+                            headers={token_header: token}, timeout=(5, 30), allow_redirects=False)

@@ -56,10 +56,14 @@ export function requireAuth(...roles: Role[]) {
 export function requireIngestionAuth() {
   const userAuth = requireAuth();
   return async (c: Context<AppEnv>, next: Next) => {
-    const supplied = c.req.header('X-Scraper-Token');
+    const supplied = c.req.header('X-Scraper-Token') ?? c.req.header('X-Ingest-Token');
     if (supplied !== undefined) {
-      const expected = process.env.SCRAPER_API_TOKEN || '';
-      if (expected.length < 32 || !safeEqual(supplied, expected)) return c.json({ success: false, error: 'Invalid scraper credential' }, 401);
+      const expectedTokens = [process.env.SCRAPER_API_TOKEN, process.env.INGEST_TOKEN]
+        .map(token => token?.trim() || '')
+        .filter(token => token.length >= 32);
+      if (!expectedTokens.some(expected => safeEqual(supplied.trim(), expected))) {
+        return c.json({ success: false, error: 'Invalid scraper credential' }, 401);
+      }
       return next();
     }
     return userAuth(c, next);

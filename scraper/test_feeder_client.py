@@ -27,6 +27,14 @@ class FeederClientTests(unittest.TestCase):
                 self.assertEqual(post.call_args.kwargs['headers']['X-Scraper-Token'], 'x' * 40)
                 self.assertTrue(post.call_args.kwargs['json']['external_id'].startswith('scraper:'))
 
+    def test_accepts_ingest_token_alias(self):
+        with patch.dict(os.environ, {'SCRAPER_API_TOKEN': '', 'INGEST_TOKEN': 'y' * 40}):
+            with patch('feeder_client.requests.Session.post') as post:
+                response = post.return_value
+                response.status_code = 202
+                submit_payload('http://localhost:3000', {'raw_text': 'question'})
+                self.assertEqual(post.call_args.kwargs['headers']['X-Ingest-Token'], 'y' * 40)
+
 
 if __name__ == '__main__':
     unittest.main()

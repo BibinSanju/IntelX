@@ -72,8 +72,9 @@ npm run dev
 | `FACULTY_SIGNUP_CODE` | backend | Invite code needed to register a faculty account. Without it, faculty signup is disabled. |
 | `ENABLE_DEMO_ACCOUNTS` | backend | `true` creates the public demo logins (`faculty@intelx.edu` / `student@intelx.edu`). Never enable with real data. |
 | `EXECUTOR_TOKEN` | backend + executor | Shared secret the backend sends to the code executor. **Required in production.** |
+| `SCRAPER_API_TOKEN` or `INGEST_TOKEN` | backend + scrapers (GitHub secret) | Shared secret sent as `X-Scraper-Token` or `X-Ingest-Token`. Accepted only by `POST /api/ingest`; use at least 32 characters. Required for the nightly scraper. |
 
-All API routes except `/login`, `/signup` and `/health` require `Authorization: Bearer <token>`; staging, export and question-bank routes require a FACULTY token.
+All API routes except `/login`, `/signup` and `/health` require `Authorization: Bearer <token>` (`POST /api/ingest` also accepts the scraper machine token); staging, export and question-bank routes require a FACULTY token.
 
 ### 2. Setup the Frontend
 ```bash
@@ -214,6 +215,6 @@ curl -X POST http://localhost:3000/api/ingest/text \
 
 The server normalizes the description, creates a stable `faculty-text:` fingerprint for exact duplicate protection, records the submitting faculty ID and non-sensitive context, and queues the same Groq -> programming/theory -> semantic deduplication -> staging pipeline used by every other source.
 
-The scraper machine credential is `SCRAPER_API_TOKEN` in the repository-root `.env` (also available to local Python through `backend/.env`). Set the same value as the GitHub Actions secret named `SCRAPER_API_TOKEN`. The backend accepts it only in `X-Scraper-Token`; it cannot authorize faculty or student routes. Scrapers disable redirects to prevent credential leaks, retry temporary gateway failures, attach stable idempotency IDs, and fail a batch visibly on authentication or delivery errors.
+The scraper machine credential is `SCRAPER_API_TOKEN` in the repository-root `.env` (also available to local Python through `backend/.env`); `INGEST_TOKEN` is accepted as an alias. Set one of these as a GitHub Actions secret. The backend accepts the token only on `POST /api/ingest`, through `X-Scraper-Token` or `X-Ingest-Token`; it cannot authorize faculty or student routes. Scrapers disable redirects to prevent credential leaks, retry temporary gateway failures, attach stable idempotency IDs, and fail a batch visibly on authentication or delivery errors.
 
 The persistent worker recovers queued jobs after restarts, defers jobs while all eligible Groq quota groups cool down, and caches completed Groq calls per question so retries do not repeat successful model work. Run coding and theory ingestion with `python scraper/nightly_feeder.py 10 8`, where the limits are LeetCode and total theory items. Run only theory ingestion with `python scraper/theory_scraper.py 8`.

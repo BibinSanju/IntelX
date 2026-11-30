@@ -70,7 +70,7 @@ services:
       EXECUTOR_URL: http://executor:8080
       EXECUTOR_TOKEN: ${EXECUTOR_TOKEN:?Set EXECUTOR_TOKEN in .env}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
-      SCRAPER_API_TOKEN: ${SCRAPER_API_TOKEN:?Set SCRAPER_API_TOKEN in .env}
+      SCRAPER_API_TOKEN: "${SCRAPER_API_TOKEN:-${INGEST_TOKEN:?Set SCRAPER_API_TOKEN or INGEST_TOKEN in .env}}"
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
     networks:
       - default
