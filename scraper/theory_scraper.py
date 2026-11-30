@@ -232,14 +232,14 @@ class TheorySource:
 def _javatpoint_interview(category: str, *slugs: str) -> TheorySource:
     return TheorySource(
         JavaTPointScraper(category),
-        tuple(f"https://www.javatpoint.com/{slug}" for slug in slugs),
+        tuple(f"https://www.tpointtech.com/{slug}" for slug in slugs),
     )
 
 
 def _javatpoint_quiz(category: str, slug: str) -> TheorySource:
     return TheorySource(
         JavaTPointMCQScraper(category),
-        (f"https://www.javatpoint.com/{slug}",),
+        (f"https://www.tpointtech.com/{slug}",),
     )
 
 
@@ -308,7 +308,10 @@ OTHER_THEORY_SOURCES: list[TheorySource] = [
     TheorySource(InterviewBitScraper("System Design"), ("https://www.interviewbit.com/system-design-interview-questions/",)),
     TheorySource(InterviewBitScraper("Machine Learning"), ("https://www.interviewbit.com/machine-learning-interview-questions/",)),
     TheorySource(InterviewBitScraper("Computer Networks"), ("https://www.interviewbit.com/networking-interview-questions/",)),
-    TheorySource(GeeksForGeeksScraper("Cloud Computing"), ("https://www.geeksforgeeks.org/cloud-computing-interview-questions/",)),
+    TheorySource(GeeksForGeeksScraper("Cloud Computing"), (
+        "https://www.geeksforgeeks.org/interview-experiences/cloud-computing-interview-questions/",
+        "https://www.geeksforgeeks.org/cloud-computing-interview-questions/",
+    )),
     TheorySource(InterviewBitScraper("Operating Systems"), ("https://www.interviewbit.com/operating-system-interview-questions/",)),
 ]
 

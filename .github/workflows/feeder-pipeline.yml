@@ -2,7 +2,7 @@ name: ⚙️ Automated Feeder CI/CD & Pipeline Monitor
 
 on:
   push:
-    branches: [ main, develop, "feature/**" ]
+    branches: [ main, develop, "feature/**", "scraper-check" ]
   pull_request:
     branches: [ main ]
   schedule:
@@ -147,9 +147,15 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: 📋 Validate Docker Compose Orchestration Config
+        env:
+          EXECUTOR_TOKEN: ci-only-executor-token
+          JWT_SECRET: ci-only-jwt-secret
+          # The Compose validation only checks variable resolution. The real
+          # scraper credential is supplied to the nightly job separately.
+          SCRAPER_API_TOKEN: ci-only-scraper-token-for-compose-validation
         run: |
           touch .env
-          EXECUTOR_TOKEN=ci-token JWT_SECRET=ci-secret docker compose config
+          docker compose config --quiet
 
       - name: 🔨 Build Executor Sandbox Image
         uses: docker/build-push-action@v5
