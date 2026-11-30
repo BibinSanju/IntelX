@@ -21,6 +21,7 @@ from bs4 import BeautifulSoup, Tag
 from dotenv import load_dotenv
 
 from content_normalizer import html_to_markdown
+from ingest_client import ingest_headers
 
 
 class BaseScraper:
@@ -380,7 +381,7 @@ def ingest_theory_question(question: Dict, api_base: str) -> bool:
             "source_url": question["source_url"],
             "external_id": question["external_id"],
             "source_metadata": question["source_metadata"],
-        }, timeout=15)
+        }, headers=ingest_headers(), timeout=15)
         if response.status_code in {200, 201}:
             print(f"Queued theory question '{question['title']}' -> {response.json().get('questionId')}")
             return True

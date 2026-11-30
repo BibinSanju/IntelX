@@ -5,6 +5,7 @@ import requests
 from bs4 import BeautifulSoup
 from dotenv import load_dotenv
 from content_normalizer import html_to_markdown
+from ingest_client import ingest_headers
 
 def get_cses_problems():
     url = "https://cses.fi/problemset/"
@@ -80,7 +81,7 @@ def main():
                 "hints": [],
                 "source_url": q['source_url'],
                 "source_metadata": {"provider": "cses", "category": q['category']},
-            }, timeout=15)
+            }, headers=ingest_headers(), timeout=15)
             if response.status_code in (200, 201):
                 accepted += 1
                 print(f"Queued {q['title']}: {response.json().get('questionId')}")

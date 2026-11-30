@@ -72,8 +72,9 @@ npm run dev
 | `FACULTY_SIGNUP_CODE` | backend | Invite code needed to register a faculty account. Without it, faculty signup is disabled. |
 | `ENABLE_DEMO_ACCOUNTS` | backend | `true` creates the public demo logins (`faculty@intelx.edu` / `student@intelx.edu`). Never enable with real data. |
 | `EXECUTOR_TOKEN` | backend + executor | Shared secret the backend sends to the code executor. **Required in production.** |
+| `INGEST_TOKEN` | backend + scrapers (GitHub secret) | Shared secret the scrapers send as `X-Ingest-Token`. Accepted **only** by `POST /api/ingest`; at least 24 characters. Required for the nightly scraper. |
 
-All API routes except `/login`, `/signup` and `/health` require `Authorization: Bearer <token>`; staging, export and question-bank routes require a FACULTY token.
+All API routes except `/login`, `/signup` and `/health` require `Authorization: Bearer <token>` (`POST /api/ingest` also accepts the scrapers' `X-Ingest-Token`); staging, export and question-bank routes require a FACULTY token.
 
 ### 2. Setup the Frontend
 ```bash

@@ -12,6 +12,7 @@ import time
 import requests
 from dotenv import load_dotenv
 
+from ingest_client import ingest_headers
 from leetcode_scraper import LeetCodeScraper
 
 
@@ -40,7 +41,7 @@ def submit_question(question: dict) -> bool:
         },
     }
     try:
-        response = requests.post(f"{API_BASE}/api/ingest", json=payload, timeout=15)
+        response = requests.post(f"{API_BASE}/api/ingest", json=payload, headers=ingest_headers(), timeout=15)
         if response.status_code in (200, 201):
             print(f"Queued {question.get('title')}: {response.json().get('questionId')}")
             return True

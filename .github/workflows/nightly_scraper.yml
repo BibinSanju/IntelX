@@ -52,12 +52,17 @@ jobs:
             echo "::error::FEEDER_API_URL secret is required because scraper ingestion must start the backend processing worker."
             exit 1
           fi
+          if [ -z "$INGEST_TOKEN" ]; then
+            echo "::error::INGEST_TOKEN secret is required; it must match INGEST_TOKEN on the backend (POST /api/ingest needs authentication)."
+            exit 1
+          fi
           LIMIT="${{ inputs.question_limit || '10' }}"
           THEORY_LIMIT="${{ inputs.theory_limit || '8' }}"
           REDDIT_LIMIT="${{ inputs.reddit_limit || '4' }}"
           python nightly_feeder.py "$LIMIT" "$THEORY_LIMIT" "$REDDIT_LIMIT"
         env:
           FEEDER_API_URL: ${{ secrets.FEEDER_API_URL }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
           REDDIT_API_APPROVED: ${{ vars.REDDIT_API_APPROVED }}
           REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
           REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}

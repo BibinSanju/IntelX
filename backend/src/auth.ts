@@ -52,6 +52,37 @@ export function requireAuth(...roles: Role[]) {
   }
 }
 
+// Machine-to-machine token for the scrapers (GitHub Actions). It is accepted ONLY by
+// routes that opt in via requireAuthOrIngestToken(), i.e. question ingestion.
+const MIN_INGEST_TOKEN_LENGTH = 24
+const INGEST_TOKEN = (() => {
+  const value = (process.env.INGEST_TOKEN || '').trim()
+  if (value && value.length < MIN_INGEST_TOKEN_LENGTH) {
+    console.warn(`[Auth] INGEST_TOKEN is shorter than ${MIN_INGEST_TOKEN_LENGTH} characters and has been ignored.`)
+    return ''
+  }
+  return value
+})()
+
+/**
+ * Middleware for ingestion routes: accepts either a logged-in user (Bearer JWT) or the
+ * scrapers' shared X-Ingest-Token. The ingest token grants nothing beyond these routes.
+ */
+export function requireAuthOrIngestToken() {
+  const userAuth = requireAuth()
+  return async (c: Context<AppEnv>, next: Next) => {
+    const provided = c.req.header('X-Ingest-Token')
+    if (provided !== undefined) {
+      if (INGEST_TOKEN && safeEqual(provided.trim(), INGEST_TOKEN)) {
+        await next()
+        return
+      }
+      return c.json({ success: false, error: 'Invalid ingest token' }, 401)
+    }
+    return userAuth(c, next)
+  }
+}
+
 /** Constant-time string comparison (for invite codes / shared secrets). */
 export function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a)

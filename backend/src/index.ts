@@ -7,7 +7,7 @@ import { PrismaPg } from '@prisma/adapter-pg'
 import { Pool } from 'pg'
 import bcrypt from 'bcryptjs'
 import { processQuestionInBackground } from './aiProcessor.js'
-import { JWT_SECRET, requireAuth, signToken, safeEqual, resolveCorsOrigin, type AppEnv, type Role } from './auth.js'
+import { JWT_SECRET, requireAuth, requireAuthOrIngestToken, signToken, safeEqual, resolveCorsOrigin, type AppEnv, type Role } from './auth.js'
 import { buildMoodleCodeRunnerXml } from './moodleXmlBuilder.js'
 import { validateOnExecutor } from './executorClient.js'
 import { transcribeAudio } from './transcribe.js'
@@ -296,7 +296,8 @@ app.post('/api/ingest/screenshots', async (c) => {
 })
 
 // Phase 1: Ingestion API (For Scraper & Student Feeder)
-app.post('/api/ingest', authenticated, async (c) => {
+// Users (any role) or the scrapers' X-Ingest-Token may queue questions here.
+app.post('/api/ingest', requireAuthOrIngestToken(), async (c) => {
   try {
     const body = await c.req.json()
     const { raw_text, source, source_url, external_id, source_metadata } = body

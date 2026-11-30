@@ -5,6 +5,7 @@ import requests
 import json
 from dotenv import load_dotenv
 from content_normalizer import html_to_markdown
+from ingest_client import ingest_headers
 from theory_scraper import fetch_theory_questions
 from reddit_scraper import fetch_reddit_questions
 
@@ -126,7 +127,7 @@ def ingest_to_pipeline(question_data):
         },
     }
     try:
-        res = requests.post(url, json=payload, timeout=10)
+        res = requests.post(url, json=payload, headers=ingest_headers(), timeout=10)
         if res.status_code in [200, 201]:
             data = res.json()
             print(f"✅ Queued '{question_data['title']}' -> StagedQuestion ID: {data.get('questionId')}")
@@ -155,9 +156,14 @@ def run_nightly_feeder(limit=5, theory_limit=8, reddit_limit=4):
             success_count += 1
             
     print(f"🏁 Nightly Feeder Run Complete: {success_count}/{len(questions)} accepted for background processing.")
+    return success_count, len(questions)
 
 if __name__ == "__main__":
     limit_arg = int(sys.argv[1]) if len(sys.argv) > 1 else 5
     theory_limit_arg = int(sys.argv[2]) if len(sys.argv) > 2 else 8
     reddit_limit_arg = int(sys.argv[3]) if len(sys.argv) > 3 else 4
-    run_nightly_feeder(limit=limit_arg, theory_limit=theory_limit_arg, reddit_limit=reddit_limit_arg)
+    accepted, found = run_nightly_feeder(limit=limit_arg, theory_limit=theory_limit_arg, reddit_limit=reddit_limit_arg)
+    if found and not accepted:
+        # Fail the CI run so a misconfigured backend URL or INGEST_TOKEN is noticed.
+        print("❌ No questions were accepted by the backend; check FEEDER_API_URL and INGEST_TOKEN.")
+        sys.exit(1)
