@@ -6,7 +6,7 @@ import json
 from dotenv import load_dotenv
 from content_normalizer import html_to_markdown
 from theory_scraper import fetch_theory_questions
-from feeder_client import submit_payload
+from feeder_client import submit_payload, validate_feeder
 
 # Load env variables from backend
 env_path = os.path.join(os.path.dirname(__file__), '..', 'backend', '.env')
@@ -104,7 +104,7 @@ def fetch_leetcode_recent_questions(limit=10):
         print(f"❌ Error scraping LeetCode: {e}")
         return []
 
-def ingest_to_pipeline(question_data):
+def ingest_to_pipeline(question_data, failures=None):
     """Sends a question to the backend ingestion endpoint."""
     url = f"{API_BASE}/api/ingest"
     payload = {
@@ -132,14 +132,28 @@ def ingest_to_pipeline(question_data):
             print(f"✅ Queued '{question_data['title']}' -> StagedQuestion ID: {data.get('questionId')}")
             return True
         else:
-            print(f"Ingestion returned HTTP {res.status_code} for '{question_data['title']}'")
+            detail = f"{question_data.get('source', 'unknown source')} / {question_data.get('title', 'untitled')}: HTTP {res.status_code}"
+            print(f"Ingestion failed: {detail}")
+            if failures is not None:
+                failures.append(detail)
             return False
     except requests.exceptions.RequestException as exc:
-        print(f"⚠️ Feeder API at {API_BASE} not reachable: {exc}")
+        detail = f"{question_data.get('source', 'unknown source')} / {question_data.get('title', 'untitled')}: network error ({type(exc).__name__})"
+        print(f"⚠️ Feeder submission failed: {detail}")
+        if failures is not None:
+            failures.append(detail)
         return False
 
 def run_nightly_feeder(limit=5, theory_limit=8):
     print("🌙 --- Starting Nightly Problem Feeder Scraper ---")
+    try:
+        validate_feeder(API_BASE)
+        print("🔐 Feeder health and scraper authentication preflight passed.")
+    except requests.exceptions.RequestException as exc:
+        raise RuntimeError(f'Feeder preflight could not reach the configured backend ({type(exc).__name__}).') from exc
+    except (ValueError, RuntimeError) as exc:
+        raise RuntimeError(f'Feeder preflight failed: {exc}') from exc
+
     coding_questions = fetch_leetcode_recent_questions(limit=limit)
     theory_questions = fetch_theory_questions(limit=theory_limit)
     questions = [*coding_questions, *theory_questions]
@@ -148,13 +162,20 @@ def run_nightly_feeder(limit=5, theory_limit=8):
     )
     
     success_count = 0
+    failures = []
     for q in questions:
-        if ingest_to_pipeline(q):
+        if ingest_to_pipeline(q, failures):
             success_count += 1
             
     print(f"🏁 Nightly Feeder Run Complete: {success_count}/{len(questions)} accepted for background processing.")
     if success_count != len(questions) or not questions:
-        raise RuntimeError('Feeder did not successfully submit the batch; inspect source availability and scraper authentication.')
+        failed_sources = ', '.join(sorted({item.split(' / ', 1)[0] for item in failures})) or 'none (no source questions returned)'
+        sample_failures = '; '.join(failures[:5])
+        raise RuntimeError(
+            f'Feeder batch incomplete: accepted {success_count}/{len(questions)}; '
+            f'failed sources: {failed_sources}. '
+            f'Failure details: {sample_failures or "No questions were returned by the sources."}'
+        )
 
 if __name__ == "__main__":
     limit_arg = int(sys.argv[1]) if len(sys.argv) > 1 else 5

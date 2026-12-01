@@ -1,4 +1,4 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { test, expect, type APIRequestContext, type Page, type TestInfo } from '@playwright/test';
 
 // The backend requires a JWT. CI starts it with ENABLE_DEMO_ACCOUNTS=true; override for other envs.
 const FACULTY_LOGIN = process.env.E2E_FACULTY_EMAIL || 'faculty@intelx.edu';
@@ -18,6 +18,43 @@ async function useSession(page: Page, frontendUrl: string, session: { token: str
     localStorage.setItem('token', token);
     localStorage.setItem('user', JSON.stringify(user));
   }, session);
+}
+
+async function attachPipelineDiagnostics(request: APIRequestContext, apiUrl: string, questionId: string,
+  finalStatus: string, testInfo: TestInfo) {
+  const diagnostics: Record<string, unknown> = {
+    questionId,
+    finalStatus,
+    capturedAt: new Date().toISOString(),
+  };
+  try {
+    const response = await request.get(`${apiUrl}/health`);
+    diagnostics.healthHttpStatus = response.status();
+    if (response.ok()) {
+      const body = await response.json();
+      // The health endpoint exposes aggregate pool counts and configured limits,
+      // never provider credentials. Keep only those useful fields in the artifact.
+      diagnostics.providerPools = body.providerPools;
+      diagnostics.backendHealth = body.status;
+    }
+  } catch (error) {
+    diagnostics.healthCheckError = error instanceof Error ? error.name : 'unknown';
+  }
+  try {
+    const response = await request.get(`${apiUrl}/api/status/${questionId}`);
+    diagnostics.statusHttpStatus = response.status();
+    if (response.ok()) {
+      const body = await response.json();
+      diagnostics.pipelineStatus = body.status;
+      diagnostics.sandboxVerdict = body.data?.sandboxVerdict;
+    }
+  } catch (error) {
+    diagnostics.statusCheckError = error instanceof Error ? error.name : 'unknown';
+  }
+  await testInfo.attach('pipeline-diagnostics.json', {
+    body: Buffer.from(JSON.stringify(diagnostics, null, 2)),
+    contentType: 'application/json',
+  });
 }
 
 test.describe('End-to-End Question Curation, Sandbox & Moodle XML Pipeline', () => {
@@ -83,7 +120,7 @@ test.describe('End-to-End Question Curation, Sandbox & Moodle XML Pipeline', () 
     expect(observedPayload).toContain('Non-negative weights');
   });
 
-  test('should ingest prompt, verify 10/10 in sandbox, stage in UI, and export Moodle XML', async ({ page, request, baseURL }) => {
+  test('should ingest prompt, verify 10/10 in sandbox, stage in UI, and export Moodle XML', async ({ page, request, baseURL }, testInfo) => {
     const apiUrl = process.env.VITE_API_BASE || 'http://localhost:3000';
     const frontendUrl = baseURL || 'http://localhost:5173';
 
@@ -109,21 +146,27 @@ test.describe('End-to-End Question Curation, Sandbox & Moodle XML Pipeline', () 
     // Terminal failure states never become STAGED, so stop at once and report why.
     const pollDeadline = Date.now() + 480000;
     let finalStatus = 'PENDING_AI';
+    let lastVerdict = 'Processing...';
     while (Date.now() < pollDeadline) {
       const statusRes = await request.get(`${apiUrl}/api/status/${questionId}`, { headers: authHeaders });
       if (statusRes.ok()) {
         const statusData = await statusRes.json();
         finalStatus = statusData.status;
         const verdict = statusData.data?.sandboxVerdict || 'Processing...';
+        lastVerdict = verdict;
         console.log(`[E2E Poll] Status: ${finalStatus} | Verdict: ${verdict}`);
         if (finalStatus === 'STAGED') break;
         if (finalStatus?.startsWith('FAILED_') || finalStatus === 'DUPLICATE_FOUND') {
-          throw new Error(`Pipeline ended in ${finalStatus}: ${verdict}`);
+          await attachPipelineDiagnostics(request, apiUrl, questionId, finalStatus, testInfo);
+          throw new Error(`Pipeline ended in ${finalStatus}: ${verdict}. See pipeline-diagnostics.json for backend and provider-pool state.`);
         }
       }
       await new Promise(resolve => setTimeout(resolve, 4000));
     }
-    expect(finalStatus, 'Question did not reach STAGED within 8 minutes').toBe('STAGED');
+    if (finalStatus !== 'STAGED') {
+      await attachPipelineDiagnostics(request, apiUrl, questionId, finalStatus, testInfo);
+    }
+    expect(finalStatus, `Question did not reach STAGED within 8 minutes (last verdict: ${lastVerdict}). See pipeline-diagnostics.json for backend and provider-pool state.`).toBe('STAGED');
 
     console.log('--- Step 3: Verifying Faculty Staging Dashboard UI ---');
     await useSession(page, frontendUrl, faculty);
